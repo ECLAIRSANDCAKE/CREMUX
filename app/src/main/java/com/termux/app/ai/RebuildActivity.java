@@ -57,7 +57,7 @@ public class RebuildActivity extends RedesignActivity {
 
     private static final int MAX_LOG_CHARS = 20000;
 
-    private static final String SIGNER_SHA256 = "e1299fd6fcf4da527dd53735b56127e8ea922a321128123b9c32d619bba1d835";
+    static final String SIGNER_SHA256 = "e1299fd6fcf4da527dd53735b56127e8ea922a321128123b9c32d619bba1d835";
 
     /** Shell helpers shared by decompile and rebuild: pin a stable apktool and keep one version per project. */
     static final String APKTOOL_PICK =
@@ -97,7 +97,7 @@ public class RebuildActivity extends RedesignActivity {
             + "command -v java >/dev/null 2>&1 || { echo \"! Java is missing. Run: pkg install openjdk-17\"; exit 2; }\n"
             + "TOOLS=\"$HOME/.re/tools\"; JAR=\"$TOOLS/uber-apk-signer.jar\"\n"
             + "mkdir -p \"$TOOLS\" \"$OUT\"\n"
-            + "trap 'rm -rf \"$OUT/.work\" \"$OUT/.sanitize.py\" \"$OUT/.inject.py\" \"$OUT/.CrashLog.smali\"' EXIT\n"
+            + "trap 'rm -rf \"$OUT/.work\" \"$OUT/.sanitize.py\" \"$OUT/.inject.py\" \"$OUT/.CrashLog.smali\" \"$OUT/.lenient\" \"$OUT/.skip.py\" \"$OUT/.build.log\"' EXIT\n"
             + "if [ ! -s \"$JAR\" ]; then\n"
             + "  echo \"[signer] downloading uber-apk-signer (about 2 MB, one time)\"\n"
             + "  curl -fL --retry 2 -o \"$JAR.part\" "
@@ -673,21 +673,143 @@ public class RebuildActivity extends RedesignActivity {
             + "  python \"$OUT/.inject.py\" \"$BSRC\" \"$OUT/.CrashLog.smali\" || echo \"[crashlog] injection failed, building without it\"\n"
             + "  fi\n"
             + "fi\n"
+            + "LENIENT=\"${4:-0}\"; BLOG=\"$OUT/.build.log\"\n"
+            + "if [ \"$LENIENT\" = 1 ]; then\n"
+            + "cat > \"$OUT/.skip.py\" <<'PYEOF'\n"
+            + "import os, re, sys\n"
+            + "root = os.path.realpath(sys.argv[1])\n"
+            + "with open(sys.argv[2], encoding='utf-8', errors='replace') as f:\n"
+            + "    log = f.read()\n"
+            + "TOP = re.compile(r'^[ \\t]{0,4}<(?![/?!]|resources\\b)')\n"
+            + "removed = []\n"
+            + "\n"
+            + "def inside(p):\n"
+            + "    p = os.path.realpath(p)\n"
+            + "    return p.startswith(root + os.sep) and os.path.isfile(p)\n"
+            + "\n"
+            + "def find_under(token, anchor):\n"
+            + "    comps = token.split('/')\n"
+            + "    for k in range(len(comps)):\n"
+            + "        if (comps[k] == anchor) if anchor == 'res' else comps[k].startswith(anchor):\n"
+            + "            cand = os.path.join(root, *comps[k:])\n"
+            + "            if inside(cand):\n"
+            + "                return cand\n"
+            + "    return None\n"
+            + "\n"
+            + "def drop_public(res_dir, fname):\n"
+            + "    pub = os.path.join(root, 'res', 'values', 'public.xml')\n"
+            + "    if not os.path.isfile(pub):\n"
+            + "        return\n"
+            + "    typ, name = res_dir.split('-')[0], fname.split('.')[0]\n"
+            + "    with open(pub, encoding='utf-8', errors='surrogateescape', newline='') as f:\n"
+            + "        t = f.read()\n"
+            + "    rx = re.compile(r'[ \\t]*<public [^>]*type=.' + re.escape(typ) + r'. name=.' + re.escape(name) + r'.[^>]*/>[ \\t]*\\r?\\n?')\n"
+            + "    t2 = rx.sub('', t)\n"
+            + "    if t2 != t:\n"
+            + "        with open(pub, 'w', encoding='utf-8', errors='surrogateescape', newline='') as f:\n"
+            + "            f.write(t2)\n"
+            + "\n"
+            + "def drop_element(path, n):\n"
+            + "    with open(path, encoding='utf-8', errors='surrogateescape', newline='') as f:\n"
+            + "        lines = f.read().split('\\n')\n"
+            + "    i = n - 1\n"
+            + "    if i < 0 or i >= len(lines):\n"
+            + "        return None\n"
+            + "    cur = lines[i]\n"
+            + "    if re.match(r'\\s*<item\\b', cur) and not TOP.match(cur) and re.search(r'(</item>|/>)\\s*$', cur):\n"
+            + "        s = e = i\n"
+            + "    else:\n"
+            + "        s = i\n"
+            + "        while s >= 0 and not TOP.match(lines[s]):\n"
+            + "            s -= 1\n"
+            + "        if s < 0:\n"
+            + "            return None\n"
+            + "        e = s\n"
+            + "        if not re.search(r'/>\\s*$', lines[s]):\n"
+            + "            m = re.match(r'\\s*<([A-Za-z0-9_-]+)', lines[s])\n"
+            + "            close = '</' + m.group(1) + '>'\n"
+            + "            while e < len(lines) and close not in lines[e]:\n"
+            + "                e += 1\n"
+            + "            if e >= len(lines):\n"
+            + "                return None\n"
+            + "    what = lines[s].strip()[:70]\n"
+            + "    del lines[s:e + 1]\n"
+            + "    with open(path, 'w', encoding='utf-8', errors='surrogateescape', newline='') as f:\n"
+            + "        f.write('\\n'.join(lines))\n"
+            + "    return what\n"
+            + "\n"
+            + "res_hits = {}\n"
+            + "smali_hits = set()\n"
+            + "for ln in log.splitlines():\n"
+            + "    low = ln.lower()\n"
+            + "    m = re.search(r'(/res/[^\\s:]+):(\\d+)', ln)\n"
+            + "    if m and 'error' in low:\n"
+            + "        p = find_under(m.group(1), 'res')\n"
+            + "        if p:\n"
+            + "            res_hits.setdefault(p, set()).add(int(m.group(2)))\n"
+            + "    for sm in re.finditer(r'([^\\s\\[\\]]+\\.smali)', ln):\n"
+            + "        p = find_under(sm.group(1), 'smali')\n"
+            + "        if p:\n"
+            + "            smali_hits.add(p)\n"
+            + "\n"
+            + "for p, nums in res_hits.items():\n"
+            + "    d = os.path.basename(os.path.dirname(p))\n"
+            + "    rel = os.path.relpath(p, root)\n"
+            + "    if d.startswith('values'):\n"
+            + "        for n in sorted(nums, reverse=True):\n"
+            + "            w = drop_element(p, n)\n"
+            + "            if w:\n"
+            + "                removed.append('%s:%d  %s' % (rel, n, w))\n"
+            + "    elif os.path.isfile(p):\n"
+            + "        os.remove(p)\n"
+            + "        drop_public(d, os.path.basename(p))\n"
+            + "        removed.append(rel + '  (whole file)')\n"
+            + "for p in sorted(smali_hits):\n"
+            + "    if os.path.isfile(p):\n"
+            + "        os.remove(p)\n"
+            + "        removed.append(os.path.relpath(p, root) + '  (class dropped)')\n"
+            + "for r in removed:\n"
+            + "    print('[skip] removed ' + r)\n"
+            + "sys.exit(0 if removed else 1)\n"
+            + "PYEOF\n"
+            + "fi\n"
+            + "abuild() { \"${APKT[@]}\" b \"$@\" 2>&1 | tee \"$BLOG\"; return \"${PIPESTATUS[0]}\"; }\n"
             + "echo \"[1/3] apktool: building\"\n"
-            + "if ! \"${APKT[@]}\" b \"${AAPT[@]}\" \"$BSRC\" -o \"$OUT/unsigned.apk\"; then\n"
-            + "  if \"${APKT[@]}\" b --help 2>&1 | grep -q use-aapt1 && command -v aapt >/dev/null 2>&1; then\n"
-            + "    echo \"[apktool] retrying with aapt1\"\n"
-            + "    \"${APKT[@]}\" b --use-aapt1 \"$BSRC\" -o \"$OUT/unsigned.apk\" || { rm -rf \"$OUT/.work\" \"$SAN\"; echo \"! apktool build failed. Read the errors above.\"; exit 1; }\n"
+            + "BUILT=0\n"
+            + "if abuild \"${AAPT[@]}\" \"$BSRC\" -o \"$OUT/unsigned.apk\"; then\n"
+            + "  BUILT=1\n"
+            + "elif \"${APKT[@]}\" b --help 2>&1 | grep -q use-aapt1 && command -v aapt >/dev/null 2>&1; then\n"
+            + "  echo \"[apktool] retrying with aapt1\"\n"
+            + "  if abuild --use-aapt1 \"$BSRC\" -o \"$OUT/unsigned.apk\"; then BUILT=1; fi\n"
+            + "fi\n"
+            + "if [ \"$BUILT\" != 1 ] && [ \"$LENIENT\" = 1 ]; then\n"
+            + "  if ! command -v python >/dev/null 2>&1; then\n"
+            + "    echo \"[skip] python is needed to skip broken files (pkg install python)\"\n"
             + "  else\n"
-            + "    rm -rf \"$OUT/.work\" \"$SAN\"; echo \"! apktool build failed. Read the errors above.\"; exit 1\n"
+            + "    echo \"[skip] skipping the files the compiler rejected and trying again (your project folder is not changed)\"\n"
+            + "    LW=\"$OUT/.lenient\"; rm -rf \"$LW\"\n"
+            + "    if cp -a \"$BSRC\" \"$LW\"; then\n"
+            + "      for pass in 1 2 3 4 5 6 7 8 9 10; do\n"
+            + "        python \"$OUT/.skip.py\" \"$LW\" \"$BLOG\" || { echo \"[skip] nothing more can be skipped\"; break; }\n"
+            + "        echo \"[skip] pass $pass: building again\"\n"
+            + "        if abuild -f \"${AAPT[@]}\" \"$LW\" -o \"$OUT/unsigned.apk\"; then\n"
+            + "          BUILT=1\n"
+            + "          echo \"[skip] built after skipping the files listed above. The app may misbehave where they were used.\"\n"
+            + "          break\n"
+            + "        fi\n"
+            + "      done\n"
+            + "    fi\n"
             + "  fi\n"
             + "fi\n"
-            + "rm -rf \"$OUT/.work\" \"$SAN\"\n"
+            + "if [ \"$BUILT\" != 1 ]; then\n"
+            + "  rm -rf \"$OUT/.work\" \"$OUT/.lenient\" \"$SAN\"; echo \"! apktool build failed. Read the errors above.\"; exit 1\n"
+            + "fi\n"
+            + "rm -rf \"$OUT/.work\" \"$OUT/.lenient\" \"$SAN\"\n"
             + "echo \"[2/3] aligning\"\n"
             + "if command -v zipalign >/dev/null 2>&1; then\n"
-            + "  zipalign -f -p 4 \"$OUT/unsigned.apk\" \"$OUT/aligned.apk\" || exit 1\n"
+            + "  zipalign -f -p 4 \"$OUT/unsigned.apk\" \"$OUT/aligned.apk\" || { [ \"$LENIENT\" = 1 ] && { echo \"[skip] zipalign failed, continuing without alignment\"; cp \"$OUT/unsigned.apk\" \"$OUT/aligned.apk\"; } || exit 1; }\n"
             + "else\n"
-            + "python - \"$OUT/unsigned.apk\" \"$OUT/aligned.apk\" <<'PYEOF' || exit 1\n"
+            + "python - \"$OUT/unsigned.apk\" \"$OUT/aligned.apk\" <<'PYEOF' || { [ \"$LENIENT\" = 1 ] && { echo \"[skip] aligner failed, continuing without alignment\"; cp \"$OUT/unsigned.apk\" \"$OUT/aligned.apk\"; } || exit 1; }\n"
             + "import sys, zipfile\n"
             + "src, dst = sys.argv[1], sys.argv[2]\n"
             + "with zipfile.ZipFile(src) as zin, zipfile.ZipFile(dst, 'w') as zout:\n"
@@ -830,15 +952,23 @@ public class RebuildActivity extends RedesignActivity {
 
         // Shown only after a failed build: copy the error, or hand it to the AI to fix.
         mFailBox = new LinearLayout(this);
-        mFailBox.setOrientation(LinearLayout.HORIZONTAL);
+        mFailBox.setOrientation(LinearLayout.VERTICAL);
         mFailBox.setVisibility(View.GONE);
+        mFailBox.addView(new UiKit.ActionButton(this, "Skip errors & try anyway", R.drawable.ic_play, true, v -> onSkipClicked()),
+            UiKit.fullWidth(this, 48, 10));
+        mFailBox.addView(UiKit.small(this, "Drops the resources and smali files the compiler rejects, in a temporary copy "
+            + "(your project is not changed), and builds again."));
+        LinearLayout failRow = new LinearLayout(this);
+        failRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams f1 = new LinearLayout.LayoutParams(0, dp(46), 1f);
         f1.topMargin = dp(10);
         f1.setMarginEnd(dp(8));
-        mFailBox.addView(new UiKit.ActionButton(this, "Ask REAPER (AI)", R.drawable.ic_brand, true, v -> askAiToFix()), f1);
+        failRow.addView(new UiKit.ActionButton(this, "Ask REAPER (AI)", R.drawable.ic_brand, false, v -> askAiToFix()), f1);
         LinearLayout.LayoutParams f2 = new LinearLayout.LayoutParams(0, dp(46), 1f);
         f2.topMargin = dp(10);
-        mFailBox.addView(new UiKit.ActionButton(this, "Copy error", R.drawable.ic_clipboard, false, v -> copyError()), f2);
+        failRow.addView(new UiKit.ActionButton(this, "Copy error", R.drawable.ic_clipboard, false, v -> copyError()), f2);
+        mFailBox.addView(failRow, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         apk.addView(mFailBox, new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
@@ -1125,10 +1255,16 @@ public class RebuildActivity extends RedesignActivity {
             Toast.makeText(this, "Choose a folder first.", Toast.LENGTH_SHORT).show();
             return;
         }
-        rebuildApk();
+        rebuildApk(false);
     }
 
-    private void rebuildApk() {
+    /** After a failed build: build again, skipping the files the compiler rejects. */
+    private void onSkipClicked() {
+        if (mBusy || mFolder == null) return;
+        rebuildApk(true);
+    }
+
+    private void rebuildApk(final boolean lenient) {
         final File src = mFolder;
         final File out = new File(FileImport.reDir(), "rebuilt/" + FileImport.sanitize(src.getName()));
         final File home = new File(TermuxConstants.TERMUX_HOME_DIR_PATH);
@@ -1150,12 +1286,14 @@ public class RebuildActivity extends RedesignActivity {
         mProgress.setVisibility(View.VISIBLE);
         mRunBtn.setLabel("Stop");
         mRunBtn.setIcon(R.drawable.ic_stop);
-        mStatus.setText("Building…");
+        mStatus.setText(lenient ? "Building, skipping errors…" : "Building…");
+        mSkipped = false;
 
         new Thread(() -> {
             int rc;
             try {
-                rc = LiveShell.run(app, APK_SCRIPT, home, this::log, mCancel, src.getPath(), out.getPath(), mCrashLog != null && mCrashLog.isChecked() ? "1" : "0");
+                rc = LiveShell.run(app, APK_SCRIPT, home, this::log, mCancel, src.getPath(), out.getPath(),
+                    mCrashLog != null && mCrashLog.isChecked() ? "1" : "0", lenient ? "1" : "0");
             } catch (IOException | RuntimeException e) {
                 log("! " + (e.getMessage() == null ? e.toString() : e.getMessage()));
                 rc = -1;
@@ -1193,6 +1331,8 @@ public class RebuildActivity extends RedesignActivity {
                     mResult.setText(apk.getName() + "  ·  " + UiKit.size(apk.length()) + "\n"
                         + display(apk) + "\n"
                         + (dl != null ? "Copied to Downloads/Cremux/" + apk.getName() + "\n" : "Could not copy to Downloads: " + dlErr + "\n")
+                        + (mSkipped ? "\nBuilt with some files skipped (lines starting with [skip] in the log). "
+                            + "Those parts may be missing or crash in the app.\n" : "")
                         + "\nSigned with the standard debug key. If the original app is installed with a different "
                         + "signature, uninstall it first or Android will refuse the update.");
                     mResultCard.setVisibility(View.VISIBLE);
@@ -1233,6 +1373,7 @@ public class RebuildActivity extends RedesignActivity {
         ShareKit.install(this, mLastApk);
     }
 
+    private volatile boolean mSkipped;
     private final StringBuilder mPendingLog = new StringBuilder();
     private final AtomicBoolean mLogScheduled = new AtomicBoolean(false);
     private final Runnable mLogFlush = new Runnable() {
@@ -1251,6 +1392,7 @@ public class RebuildActivity extends RedesignActivity {
 
     /** Called from the shell's reader thread for every line; the text view is refreshed at most 5 times a second. */
     private void log(@NonNull String line) {
+        if (line.startsWith("[skip] built after")) mSkipped = true;
         synchronized (mPendingLog) {
             mPendingLog.append(line).append('\n');
         }

@@ -60,6 +60,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 public class DecompileActivity extends RedesignActivity {
 
     private static final int REQ_PICK = 4201;
+    private static final int REQ_SPLITS = 4204;
     private static final String PREFS = "cremux_decompile";
     private static final int[] PART_MB_CHOICES = {0, 10, 25, 30, 50, 100};
     private static final int[] LEVELS = {9, 6, 1, 0};
@@ -78,6 +79,7 @@ public class DecompileActivity extends RedesignActivity {
     private List<File> mLastParts = new ArrayList<>();
     private UiKit.ActionButton mRebuildBtn;
     private UiKit.ActionButton mRunBtn;
+    private UiKit.ActionButton mAntiSplitBtn;
     private UiKit.ActionButton mStopBtn;
     private TextView mStatus;
     private ProgressBar mRunProgress;
@@ -245,6 +247,10 @@ public class DecompileActivity extends RedesignActivity {
         half2.topMargin = dp(14);
         pickRow.addView(new UiKit.ActionButton(this, "From ~/re", R.drawable.ic_list, false, v -> chooseFromRe()), half2);
         fileCard.addView(pickRow);
+        mAntiSplitBtn = new UiKit.ActionButton(this, "Merge split APKs (antisplit)", R.drawable.ic_package, false, v -> pickSplits());
+        fileCard.addView(mAntiSplitBtn, UiKit.fullWidth(this, 46, 10));
+        fileCard.addView(UiKit.small(this, "Pick an .xapk, .apks or .apkm, or select several .apk files at once "
+            + "(base + split_config…). They are merged into one signed APK that is then ready to decompile."));
         mBody.addView(fileCard, UiKit.cardParams(this));
 
         // ---- 2 · Tools
@@ -549,8 +555,112 @@ public class DecompileActivity extends RedesignActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode != REQ_PICK || resultCode != RESULT_OK || data == null || data.getData() == null) return;
+        if (resultCode != RESULT_OK || data == null) return;
+        if (requestCode == REQ_SPLITS) {
+            List<Uri> uris = new ArrayList<>();
+            ClipData clip = data.getClipData();
+            if (clip != null) {
+                for (int i = 0; i < clip.getItemCount(); i++) {
+                    Uri u = clip.getItemAt(i).getUri();
+                    if (u != null) uris.add(u);
+                }
+            } else if (data.getData() != null) {
+                uris.add(data.getData());
+            }
+            if (!uris.isEmpty()) runAntiSplit(uris);
+            return;
+        }
+        if (requestCode != REQ_PICK || data.getData() == null) return;
         importUri(data.getData());
+    }
+
+    // --------------------------------------------------------------- antisplit
+
+    /** Several files can be ticked in the picker: an .xapk/.apks/.apkm bundle, or base.apk plus its split APKs. */
+    private void pickSplits() {
+        if (mBusy) return;
+        if (!new File(TermuxConstants.TERMUX_BIN_PREFIX_DIR_PATH, "java").canExecute()) {
+            Toast.makeText(this, "Java is needed to merge APKs. Install the missing tools first, or run: pkg install openjdk-17",
+                Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        startActivityForResult(i, REQ_SPLITS);
+    }
+
+    private void runAntiSplit(@NonNull final List<Uri> uris) {
+        if (mBusy) return;
+        final File home = new File(TermuxConstants.TERMUX_HOME_DIR_PATH);
+        final Context app = getApplicationContext();
+        final File stage = new File(FileImport.reDir(), "splits/" + (System.currentTimeMillis() / 1000));
+
+        mCancel.set(false);
+        mStopBtn.setEnabled(true);
+        synchronized (mLines) {
+            mLines.clear();
+        }
+        mLog.setText("");
+        mLogScroll.setVisibility(View.VISIBLE);
+        mStepText = "Antisplit";
+        setBusy(true, false);
+
+        new Thread(() -> {
+            File out = null;
+            int rc;
+            try {
+                List<File> picked = new ArrayList<>();
+                for (Uri u : uris) {
+                    if (mCancel.get()) break;
+                    File f = FileImport.copyInto(app, u, stage);
+                    picked.add(f);
+                    log("[antisplit] copied " + f.getName() + " · " + UiKit.size(f.length()));
+                }
+                if (mCancel.get()) {
+                    rc = LiveShell.CANCELLED;
+                } else {
+                    out = new File(FileImport.reDir(), AntiSplit.outputName(picked));
+                    rc = LiveShell.run(app, AntiSplit.SCRIPT, home, this::log, mCancel, stage.getPath(), out.getPath());
+                }
+            } catch (IOException | RuntimeException e) {
+                log("! " + (e.getMessage() == null ? e.toString() : e.getMessage()));
+                rc = -1;
+            }
+            deleteTree(stage, FileImport.reDir());
+            final int code = rc;
+            final File merged = out;
+            final boolean ok = code == 0 && merged != null && merged.isFile();
+            String copied = null;
+            if (ok && FileImport.hasStorageAccess(app)) {
+                try {
+                    copied = FileImport.copyToDownloads(merged).getPath();
+                } catch (IOException | RuntimeException ignored) {
+                    // Optional extra; the merged APK is in ~/re either way.
+                }
+            }
+            final String dl = copied;
+            if (code != LiveShell.CANCELLED) {
+                DoneAlert.notify(this, ok ? "Antisplit finished" : "Antisplit failed",
+                    merged != null ? merged.getName() : "split APKs", DecompileActivity.class);
+            }
+            runOnUiThread(() -> {
+                if (isDestroyed()) return;
+                setBusy(false, false);
+                mHandler.removeCallbacks(mTicker);
+                if (code == LiveShell.CANCELLED) {
+                    mStatus.setText("Stopped.");
+                } else if (ok) {
+                    setInput(merged); // select it so Decompile is one tap away
+                    mLogScroll.setVisibility(View.VISIBLE);
+                    mStatus.setText("Merged into " + merged.getName() + " (" + UiKit.size(merged.length()) + ")"
+                        + (dl != null ? ". Copied to Downloads/Cremux." : "."));
+                } else {
+                    mStatus.setText("Antisplit failed (exit " + code + "). See the log.");
+                }
+            });
+        }, "cremux-antisplit").start();
     }
 
     private void importUri(@NonNull final Uri uri) {
@@ -674,6 +784,7 @@ public class DecompileActivity extends RedesignActivity {
     private void setBusy(boolean busy, boolean zipping) {
         mBusy = busy;
         mZipBtn.setEnabled(!busy);
+        if (mAntiSplitBtn != null) mAntiSplitBtn.setEnabled(!busy);
         refreshRunState();
         mStopBtn.setVisibility(busy ? View.VISIBLE : View.GONE);
         mRunProgress.setVisibility(busy && !zipping ? View.VISIBLE : View.GONE);

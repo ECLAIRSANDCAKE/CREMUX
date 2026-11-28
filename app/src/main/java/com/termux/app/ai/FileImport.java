@@ -67,9 +67,16 @@ final class FileImport {
     /** Blocking; call from a background thread. */
     @NonNull
     static File copyToHome(@NonNull Context context, @NonNull Uri uri) throws IOException {
-        String name = sanitize(displayName(context, uri));
         File dir = reDir();
         if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("cannot create ~/re");
+        return copyInto(context, uri, dir);
+    }
+
+    /** Copies the picked file into {@code dir} (created if needed) under a safe name; never overwrites. Blocking. */
+    @NonNull
+    static File copyInto(@NonNull Context context, @NonNull Uri uri, @NonNull File dir) throws IOException {
+        String name = sanitize(displayName(context, uri));
+        if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("cannot create " + dir.getName());
         File target = new File(dir, name);
         if (target.exists()) target = new File(dir, System.currentTimeMillis() / 1000 + "_" + name);
 
