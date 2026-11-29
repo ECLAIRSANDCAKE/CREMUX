@@ -8,8 +8,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
-import android.graphics.drawable.GradientDrawable;
-import android.view.Gravity;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
@@ -36,6 +34,7 @@ import androidx.core.app.ActivityCompat;
 
 import com.termux.R;
 import com.termux.app.ui.RedesignActivity;
+import com.termux.app.ui.StepWizard;
 import com.termux.app.ui.UiColors;
 import com.termux.app.ui.Picker;
 import com.termux.app.ui.UiPrefs;
@@ -91,12 +90,8 @@ public class DecompileActivity extends RedesignActivity {
     private static final String[] STAGE_NAMES = {"File", "Tools", "Result", "Zip"};
     private static final String[] NEXT_LABELS = {"Continue", "View result", "Zip it", "Done"};
     private final LinearLayout[] mStages = new LinearLayout[4];
-    private final TextView[] mStepDots = new TextView[4];
-    private final TextView[] mStepNames = new TextView[4];
-    private final View[] mStepLines = new View[3];
-    private TextView mNavBack, mNavNext, mNavHint;
+    private StepWizard mWiz;
     private ScrollView mPageScroll;
-    private int mStage = 0;
     private boolean mHasOutput;
     private boolean mAdvanceOnResult;
     private TextView mSummary;
@@ -483,176 +478,36 @@ public class DecompileActivity extends RedesignActivity {
     }
 
     private void buildWizard() {
-        LinearLayout bar = findViewById(R.id.dc_stepper);
-        for (int i = 0; i < STAGE_NAMES.length; i++) {
-            final int stage = i;
-            LinearLayout col = new LinearLayout(this);
-            col.setOrientation(LinearLayout.VERTICAL);
-            col.setGravity(Gravity.CENTER_HORIZONTAL);
-            col.setOnClickListener(v -> goTo(stage));
-
-            TextView dot = new TextView(this);
-            dot.setGravity(Gravity.CENTER);
-            dot.setTextSize(13);
-            dot.setTypeface(Typeface.DEFAULT_BOLD);
-            col.addView(dot, new LinearLayout.LayoutParams(dp(28), dp(28)));
-            mStepDots[i] = dot;
-
-            TextView name = new TextView(this);
-            name.setText(STAGE_NAMES[i]);
-            name.setTextSize(11.5f);
-            name.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            np.topMargin = dp(5);
-            col.addView(name, np);
-            mStepNames[i] = name;
-
-            bar.addView(col, new LinearLayout.LayoutParams(dp(56), LinearLayout.LayoutParams.WRAP_CONTENT));
-            if (i < STAGE_NAMES.length - 1) {
-                View line = new View(this);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(2), 1f);
-                lp.topMargin = dp(13);
-                lp.setMargins(dp(2), dp(13), dp(2), 0);
-                bar.addView(line, lp);
-                mStepLines[i] = line;
+        mWiz = new StepWizard(this, STAGE_NAMES, NEXT_LABELS, mStages, mPageScroll, new StepWizard.Host() {
+            @Override public boolean isBusy() { return mBusy; }
+            @Override public boolean isReachable(int stage) { return reachable(stage); }
+            @Override public String hintFor(int stage) {
+                return stage == 0 ? "Choose a file to continue" : stage == 1 ? "Run Decompile to see the result" : null;
             }
-        }
-
-        mNavBack = findViewById(R.id.dc_nav_back);
-        mNavNext = findViewById(R.id.dc_nav_next);
-        mNavHint = findViewById(R.id.dc_nav_hint);
-        mNavBack.setOnClickListener(v -> goTo(mStage - 1));
-        mNavNext.setOnClickListener(v -> {
-            if (mStage >= STAGE_NAMES.length - 1) finish();
-            else goTo(mStage + 1);
         });
-        refreshWizard();
     }
 
-    private static GradientDrawable circle(int fill, int stroke) {
-        GradientDrawable d = new GradientDrawable();
-        d.setShape(GradientDrawable.OVAL);
-        d.setColor(fill);
-        d.setStroke(2, stroke);
-        return d;
-    }
-
-    /** Repaints the step bar and the Back / Continue buttons for the current step. */
     private void refreshWizard() {
-        if (mNavNext == null) return;
-        int accent = UiColors.attr(this, R.attr.tx_accent);
-        int green = UiColors.attr(this, R.attr.tx_green);
-        int text = UiColors.attr(this, R.attr.tx_text);
-        int muted = UiColors.attr(this, R.attr.tx_text_2);
-        int surface = UiColors.attr(this, R.attr.tx_surface_2);
-        int stroke = UiColors.attr(this, R.attr.tx_stroke);
-        int onAccent = getResources().getColor(R.color.tx_on_accent);
-        for (int i = 0; i < STAGE_NAMES.length; i++) {
-            TextView dot = mStepDots[i];
-            boolean ok = reachable(i);
-            if (i == mStage) {
-                dot.setBackground(circle(accent, accent));
-                dot.setTextColor(onAccent);
-                dot.setText(String.valueOf(i + 1));
-            } else if (i < mStage) {
-                dot.setBackground(circle(green, green));
-                dot.setTextColor(0xFFFFFFFF);
-                dot.setText("\u2713");
-            } else {
-                dot.setBackground(circle(surface, stroke));
-                dot.setTextColor(muted);
-                dot.setText(String.valueOf(i + 1));
-            }
-            dot.setAlpha(ok || i == mStage ? 1f : 0.5f);
-            mStepNames[i].setTextColor(i == mStage ? text : muted);
-            mStepNames[i].setTypeface(i == mStage ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            if (i < mStepLines.length) mStepLines[i].setBackgroundColor(i < mStage ? green : stroke);
-        }
-
-        mNavBack.setVisibility(mStage > 0 ? View.VISIBLE : View.INVISIBLE);
-        mNavBack.setEnabled(!mBusy);
-        mNavBack.setAlpha(mBusy ? 0.4f : 1f);
-        mNavNext.setText(NEXT_LABELS[mStage]);
-
-        boolean last = mStage == STAGE_NAMES.length - 1;
-        boolean canGo = !mBusy && (last || reachable(mStage + 1));
-        mNavNext.setEnabled(canGo);
-        mNavNext.setAlpha(canGo ? 1f : 0.4f);
-
-        String hint = "";
-        if (mBusy) hint = "Working\u2026 you can leave this step once it finishes";
-        else if (mStage == 0 && !canGo) hint = "Choose a file to continue";
-        else if (mStage == 1 && !canGo) hint = "Run Decompile to see the result";
-        mNavHint.setText(hint);
-        mNavHint.setVisibility(hint.isEmpty() ? View.GONE : View.VISIBLE);
+        if (mWiz != null) mWiz.refresh();
     }
 
     private void setHasOutput(boolean has) {
         mHasOutput = has;
-        if (!has && mStage > 1) snapTo(1);
+        if (!has && mWiz != null && mWiz.stage() > 1) mWiz.snapTo(1);
         refreshWizard();
     }
 
-    /** Jumps to a step with no animation (used when the page is reset or restored). */
     private void snapTo(int stage) {
-        mStage = stage;
-        for (int i = 0; i < mStages.length; i++) {
-            mStages[i].animate().cancel();
-            mStages[i].setAlpha(1f);
-            mStages[i].setTranslationX(0f);
-            mStages[i].setVisibility(i == stage ? View.VISIBLE : View.GONE);
-        }
-        refreshWizard();
+        if (mWiz != null) mWiz.snapTo(stage);
     }
 
-    /** Slides to another step. Blocked while a job runs and while the step is not unlocked yet. */
-    private void goTo(final int stage) {
-        if (stage == mStage || stage < 0 || stage >= mStages.length) return;
-        if (mBusy) {
-            Toast.makeText(this, "Finish or stop the current job first.", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        if (!reachable(stage)) {
-            Toast.makeText(this, stage == 1 ? "Choose a file first." : "Run Decompile first.", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        final float dx = dp(28) * (stage > mStage ? 1 : -1);
-        mStage = stage;
-        refreshWizard();
-        View outgoing = null;
-        for (int i = 0; i < mStages.length; i++) {
-            mStages[i].animate().cancel();
-            if (i != stage && mStages[i].getVisibility() == View.VISIBLE) outgoing = mStages[i];
-        }
-        if (outgoing == null) {
-            revealStage(dx);
-            return;
-        }
-        outgoing.animate().alpha(0f).translationX(-dx).setDuration(110).withEndAction(() -> revealStage(dx)).start();
-    }
-
-    private void revealStage(float dx) {
-        for (int i = 0; i < mStages.length; i++) {
-            LinearLayout st = mStages[i];
-            st.animate().cancel();
-            st.setAlpha(1f);
-            st.setTranslationX(0f);
-            st.setVisibility(i == mStage ? View.VISIBLE : View.GONE);
-        }
-        LinearLayout cur = mStages[mStage];
-        cur.setAlpha(0f);
-        cur.setTranslationX(dx);
-        cur.animate().alpha(1f).translationX(0f).setDuration(190).start();
-        if (mPageScroll != null) mPageScroll.scrollTo(0, 0);
+    private void goTo(int stage) {
+        if (mWiz != null) mWiz.goTo(stage);
     }
 
     @Override
     public void onBackPressed() {
-        if (!isSearchOpen() && mStage > 0 && !mBusy) {
-            goTo(mStage - 1);
-            return;
-        }
+        if (!isSearchOpen() && mWiz != null && mWiz.onBack()) return;
         super.onBackPressed();
     }
 
@@ -919,7 +774,7 @@ public class DecompileActivity extends RedesignActivity {
         refreshChips();
         rememberChoice();
         mDeleteBtn.setVisibility(View.VISIBLE);
-        if (mStage > 1) snapTo(1);
+        if (mWiz != null && mWiz.stage() > 1) snapTo(1);
         refreshWizard();
         mLogScroll.setVisibility(View.GONE);
         mStatus.setText("");

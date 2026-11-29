@@ -8,17 +8,7 @@
 
     <include layout="@layout/partial_header" />
 
-    <!-- Step bar: filled in by DecompileActivity.buildWizard() -->
-    <LinearLayout
-        android:id="@+id/dc_stepper"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="top"
-        android:orientation="horizontal"
-        android:paddingStart="20dp"
-        android:paddingTop="6dp"
-        android:paddingEnd="20dp"
-        android:paddingBottom="8dp" />
+    <include layout="@layout/partial_wizard_top" />
 
     <ScrollView
         android:id="@+id/dc_scroll"
@@ -39,55 +29,5 @@
             android:paddingBottom="32dp" />
     </ScrollView>
 
-    <TextView
-        android:id="@+id/dc_nav_hint"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center"
-        android:paddingStart="20dp"
-        android:paddingTop="6dp"
-        android:paddingEnd="20dp"
-        android:textColor="?attr/tx_text_2"
-        android:textSize="12.5sp"
-        android:visibility="gone" />
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingStart="16dp"
-        android:paddingTop="10dp"
-        android:paddingEnd="16dp"
-        android:paddingBottom="12dp">
-
-        <TextView
-            android:id="@+id/dc_nav_back"
-            android:layout_width="0dp"
-            android:layout_height="52dp"
-            android:layout_marginEnd="10dp"
-            android:layout_weight="1"
-            android:background="@drawable/bg_btn_tonal"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:text="Back"
-            android:textColor="?attr/tx_text"
-            android:textSize="15sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/dc_nav_next"
-            android:layout_width="0dp"
-            android:layout_height="52dp"
-            android:layout_weight="2"
-            android:background="@drawable/bg_btn_primary"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center"
-            android:text="Continue"
-            android:textColor="@color/tx_on_accent"
-            android:textSize="15sp"
-            android:textStyle="bold" />
-    </LinearLayout>
+    <include layout="@layout/partial_wizard_bottom" />
 </LinearLayout>

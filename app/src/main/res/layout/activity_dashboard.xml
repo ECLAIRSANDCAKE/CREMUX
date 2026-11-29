@@ -58,7 +58,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Linux on Android"
+                        android:text="Reverse engineering workbench"
                         android:textColor="?attr/tx_text_2"
                         android:textSize="14sp" />
                 </LinearLayout>

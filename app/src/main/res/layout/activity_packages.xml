@@ -94,7 +94,7 @@
             android:id="@+id/btn_update_all"
             android:layout_width="wrap_content"
             android:layout_height="40dp"
-            android:background="@drawable/bg_btn_tonal"
+            android:background="@drawable/ripple_btn_tonal"
             android:clickable="true"
             android:focusable="true"
             android:gravity="center"
@@ -102,6 +102,6 @@
             android:paddingEnd="16dp"
             android:text="Update All"
             android:textColor="?attr/tx_text"
-            android:textSize="13sp" />
+            android:textSize="13sp"  android:textStyle="bold" />
     </LinearLayout>
 </LinearLayout>

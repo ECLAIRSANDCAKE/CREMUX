@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Crémux design tokens. Use these instead of literal numbers so every screen stays in step. -->
+<resources>
+    <!-- Corner radii: small = icon tiles, medium = cards/buttons/inputs/tiles, large = sheets, dialogs, pills, nav -->
+    <dimen name="radius_sm">14dp</dimen>
+    <dimen name="radius_md">18dp</dimen>
+    <dimen name="radius_lg">28dp</dimen>
+
+    <!-- Spacing -->
+    <dimen name="space_screen">16dp</dimen>
+    <dimen name="space_card_pad">16dp</dimen>
+    <dimen name="space_card_gap">12dp</dimen>
+
+    <!-- Control heights: primary action, regular button, compact button, chip -->
+    <dimen name="btn_primary">52dp</dimen>
+    <dimen name="btn_regular">46dp</dimen>
+    <dimen name="btn_compact">40dp</dimen>
+    <dimen name="chip_height">36dp</dimen>
+</resources>

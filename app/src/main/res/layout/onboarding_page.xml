@@ -35,7 +35,7 @@
                     android:layout_height="wrap_content"
                     android:textAllCaps="true"
                     android:textColor="?attr/tx_text_2"
-                    android:textSize="11.5sp"
+                    android:textSize="11sp"
                     android:textStyle="bold" />
 
                 <TextView

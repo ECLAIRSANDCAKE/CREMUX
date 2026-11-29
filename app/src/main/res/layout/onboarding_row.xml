@@ -38,7 +38,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="1dp"
             android:textColor="?attr/tx_text_2"
-            android:textSize="12.5sp" />
+            android:textSize="13sp" />
     </LinearLayout>
 
     <TextView
@@ -46,7 +46,7 @@
         android:layout_width="wrap_content"
         android:layout_height="36dp"
         android:layout_marginStart="8dp"
-        android:background="@drawable/bg_btn_primary"
+        android:background="@drawable/ripple_btn_primary"
         android:clickable="true"
         android:focusable="true"
         android:gravity="center"

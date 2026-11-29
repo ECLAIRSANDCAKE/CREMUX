@@ -43,7 +43,7 @@ public final class LiveShell {
         throws IOException {
         File bash = new File(TermuxConstants.TERMUX_BIN_PREFIX_DIR_PATH, "bash");
         if (!bash.canExecute()) {
-            throw new IOException("The Termux environment is not installed yet. Open the Terminal once and let the "
+            throw new IOException("The Linux environment is not installed yet. Open the Terminal once and let the "
                 + "first-run setup finish.");
         }
         File timeout = new File(TermuxConstants.TERMUX_BIN_PREFIX_DIR_PATH, "timeout");

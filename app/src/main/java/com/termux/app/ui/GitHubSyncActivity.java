@@ -57,6 +57,7 @@ public class GitHubSyncActivity extends RedesignActivity {
     private boolean mRepoIsNew;
     private boolean mFresh;
     private volatile boolean mRunning;
+    private StepWizard mWiz;
 
     private final StringBuilder mCommitted = new StringBuilder();
     private String mCurrentLine = "";
@@ -127,8 +128,10 @@ public class GitHubSyncActivity extends RedesignActivity {
             GitHubCredentials.clear(this);
             mRepo = null;
             mWatchGen++;
-            mWfCard.setVisibility(View.GONE);
+            mWfStatus.setText("No runs checked yet");
+            mWfRuns.removeAllViews();
             refreshAll();
+            mWiz.snapTo(0);
             toast("Signed out. Token removed from this device.");
         });
         findViewById(R.id.btn_pick_zip).setOnClickListener(v -> {
@@ -141,6 +144,29 @@ public class GitHubSyncActivity extends RedesignActivity {
         findViewById(R.id.btn_pick_folder).setOnClickListener(v ->
             startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_TREE));
         findViewById(R.id.btn_repo).setOnClickListener(v -> ensureCredentials(this::loadRepos));
+        LinearLayout[] stages = new LinearLayout[5];
+        for (int i = 0; i < stages.length; i++) {
+            stages[i] = findViewById(getResources().getIdentifier("gh_stage_" + i, "id", getPackageName()));
+        }
+        mWiz = new StepWizard(this, new String[]{"Account", "Source", "Repo", "Push", "Runs"},
+            new String[]{"Continue", "Continue", "Continue", "Workflow runs", "Done"}, stages,
+            (ScrollView) findViewById(R.id.gh_scroll), new StepWizard.Host() {
+                @Override public boolean isBusy() { return mRunning; }
+                @Override public boolean isReachable(int stage) {
+                    if (stage >= 1 && !GitHubCredentials.hasCredentials(GitHubSyncActivity.this)) return false;
+                    if (stage >= 2 && mSourceUri == null) return false;
+                    return stage < 3 || mRepo != null;
+                }
+                @Override public String hintFor(int stage) {
+                    switch (stage) {
+                        case 0: return "Connect your GitHub account to continue";
+                        case 1: return "Pick a zip or folder to continue";
+                        case 2: return "Choose a repository to continue";
+                        default: return null;
+                    }
+                }
+            });
+
         mModeUpdate.setOnClickListener(v -> setMode(false));
         mModeFresh.setOnClickListener(v -> setMode(true));
         mPush.setOnClickListener(v -> onPushClicked());
@@ -153,7 +179,15 @@ public class GitHubSyncActivity extends RedesignActivity {
             mSourceUri = Uri.fromFile(new java.io.File(preset));
             mSourceIsZip = true;
             mSource.setText("Zip: " + new java.io.File(preset).getName());
+            mWiz.snapTo(GitHubCredentials.hasCredentials(this) ? 2 : 0); // arriving with a zip: next is the repo
         }
+        mWiz.refresh();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (mWiz != null && mWiz.onBack()) return;
+        super.onBackPressed();
     }
 
     // ---------- UI state ----------
@@ -167,6 +201,7 @@ public class GitHubSyncActivity extends RedesignActivity {
         findViewById(R.id.btn_signout).setVisibility(GitHubCredentials.hasCredentials(this) ? View.VISIBLE : View.GONE);
         mRepoText.setText(mRepo == null ? "No repository chosen"
             : mRepo.fullName + (mRepo.isPrivate ? " · private" : " · public") + (mRepoIsNew ? " · new" : ""));
+        if (mWiz != null) mWiz.refresh();
     }
 
     private void setMode(boolean fresh) {
@@ -209,6 +244,7 @@ public class GitHubSyncActivity extends RedesignActivity {
             } catch (Exception ignored) { }
         }
         mSource.setText((mSourceIsZip ? "Zip: " : "Folder: ") + SourceStager.displayName(this, mSourceUri));
+        mWiz.refresh();
     }
 
     // ---------- Credentials ----------
@@ -354,7 +390,8 @@ public class GitHubSyncActivity extends RedesignActivity {
                     mRepoIsNew = true;
                     mPushedSha = null;
                     mWatchGen++;
-                    mWfCard.setVisibility(View.GONE);
+                    mWfStatus.setText("No runs checked yet");
+                    mWfRuns.removeAllViews();
                     setMode(true);
                     refreshAll();
                     toast("Created " + r.fullName);
@@ -409,6 +446,7 @@ public class GitHubSyncActivity extends RedesignActivity {
         mSecret1 = token;
         mSecret2 = Base64.encodeToString((user + ":" + token).getBytes(java.nio.charset.StandardCharsets.UTF_8), Base64.NO_WRAP);
         mRunning = true;
+        mWiz.refresh();
         mPush.setEnabled(false);
         mPush.setAlpha(0.5f);
         mCommitted.setLength(0);
@@ -426,7 +464,7 @@ public class GitHubSyncActivity extends RedesignActivity {
             try {
                 File bash = new File(TermuxConstants.TERMUX_BIN_PREFIX_DIR_PATH, "bash");
                 if (!bash.canExecute()) {
-                    throw new IOException("Termux environment is not installed yet. Open Terminal once and let it finish setup.");
+                    throw new IOException("Linux environment is not installed yet. Open Terminal once and let it finish setup.");
                 }
                 File src = new File(base, "src");
                 File work = new File(base, "work");
@@ -468,6 +506,7 @@ public class GitHubSyncActivity extends RedesignActivity {
 
     private void finishPush(int exit, GitHubApi.Repo repo) {
         mRunning = false;
+        mWiz.refresh();
         mSecret1 = null;
         mSecret2 = null;
         mPush.setEnabled(true);
@@ -486,6 +525,7 @@ public class GitHubSyncActivity extends RedesignActivity {
             refreshAll();
             mPushedSha = mPendingSha;
             watchRuns(mPushedSha, true);
+            mWiz.goTo(4);
         } else {
             toast("Push failed. See the log below.");
             if (mCommitted.indexOf("workflow") >= 0 && mCommitted.indexOf("scope") >= 0) {

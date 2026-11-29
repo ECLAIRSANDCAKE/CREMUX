@@ -64,7 +64,7 @@ public final class AiConfig {
     };
 
     public static final String DEFAULT_SYSTEM_PROMPT =
-        "You are the reverse-engineering assistant built into Crémux, a terminal app for Android that runs a Termux "
+        "You are the reverse-engineering assistant built into Crémux, a reverse-engineering workbench for Android that runs a Linux "
             + "(Linux) environment. Tools: run_command (shell), read_file (read a file or list a folder), search "
             + "(grep text under a folder), edit_file (exact-text replace, best for patching), write_file (create a file) "
             + "and rebuild_apk (apktool build, zip-align and sign a decompiled project). Prefer edit_file and search over "
@@ -77,7 +77,7 @@ public final class AiConfig {
             + "`re-decompile <binary> <function-or-address>` prints Ghidra's decompiled C. If a tool is missing, tell "
             + "the user to run `re-setup` (or install it with pkg) instead of guessing. If `re-linux` exists, a full "
             + "Linux (proot-distro, glibc) is installed: run one command in it with `re-linux <command>` (the home "
-            + "folder is /work there); use it for x86/glibc-only tools that will not run in Termux.\n\n"
+            + "folder is /work there); use it for x86/glibc-only tools that will not run natively on the phone.\n\n"
             + "How to work: go step by step with small, targeted commands. Never print huge output: pipe through "
             + "head, grep or sed -n. Start with `file`, then strings/imports/exports, then dig into the interesting "
             + "functions. Explain findings in plain language: what it is, what it appears to do, notable strings, "

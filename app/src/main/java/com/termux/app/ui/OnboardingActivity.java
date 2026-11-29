@@ -212,18 +212,18 @@ public class OnboardingActivity extends RedesignActivity {
     private void bindIntro(View page) {
         bindHero(page, R.drawable.ic_brand, 250);
         bindText(page, "Welcome", "Crémux",
-            "A full Linux terminal in your pocket. Install packages, run code, and manage your projects "
-                + "without leaving your phone.");
+            "A reverse-engineering workbench in your pocket. Decompile APKs, edit them, rebuild and sign "
+                + "them, all on your phone.");
         ViewGroup rows = page.findViewById(R.id.rows);
-        addRow(rows, R.drawable.ic_prompt, "Real terminal", "Bash, SSH, git and thousands of packages");
-        addRow(rows, R.drawable.ic_bolt, "Fast and light", "Runs natively, no root or emulator needed");
-        addRow(rows, R.drawable.ic_lock, "Yours alone", "Everything stays on your device");
+        addRow(rows, R.drawable.ic_prompt, "Decompile", "jadx, apktool, radare2 and more, ready in one tap");
+        addRow(rows, R.drawable.ic_bolt, "Rebuild and sign", "Edit, rebuild and install your own APKs");
+        addRow(rows, R.drawable.ic_lock, "Real Linux underneath", "Full terminal, git and packages when you need them");
     }
 
     private void bindFeatures(View page) {
         bindHero(page, R.drawable.ic_bolt, 150);
         bindText(page, "Advanced", "Go beyond the shell",
-            "Power tools built in, one tap from Home.");
+            "Everything you need to take an app apart and put it back together.");
         ViewGroup rows = page.findViewById(R.id.rows);
         addRow(rows, R.drawable.ic_bolt, "AI Assistant", "Chat with an agent that can run commands for you");
         addRow(rows, R.drawable.ic_code, "REAPER", "Decompile and inspect APKs");

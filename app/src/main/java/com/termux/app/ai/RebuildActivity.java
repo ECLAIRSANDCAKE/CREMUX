@@ -35,6 +35,7 @@ import com.termux.R;
 import com.termux.app.ui.GitHubSyncActivity;
 import com.termux.app.ui.Picker;
 import com.termux.app.ui.RedesignActivity;
+import com.termux.app.ui.StepWizard;
 import com.termux.app.ui.UiColors;
 import com.termux.shared.termux.TermuxConstants;
 
@@ -846,6 +847,9 @@ public class RebuildActivity extends RedesignActivity {
     private UiKit.ActionButton mRunBtn, mInstallBtn;
     private TextView mModeHint, mStatus, mLog, mResult, mPcLink;
     private View mApkBox, mSrcBox;
+    private final LinearLayout[] mStages = new LinearLayout[3];
+    private StepWizard mWiz;
+    private boolean mHasResult;
     private ProgressBar mProgress;
     private ScrollView mLogScroll;
     private LinearLayout mFailBox;
@@ -863,6 +867,21 @@ public class RebuildActivity extends RedesignActivity {
         setContentView(R.layout.activity_decompile);
         setupHeader("Rebuild & Sign", null);
         build((LinearLayout) findViewById(R.id.dc_body));
+        mWiz = new StepWizard(this, new String[]{"Project", "Build", "APK"},
+            new String[]{"Continue", "View APK", "Done"}, mStages, (ScrollView) findViewById(R.id.dc_scroll),
+            new StepWizard.Host() {
+                @Override public boolean isBusy() { return mBusy; }
+                @Override public boolean isReachable(int stage) {
+                    if (stage <= 0) return true;
+                    if (mFolder == null) return false;
+                    return stage == 1 || (mHasResult && !mSourceMode);
+                }
+                @Override public String hintFor(int stage) {
+                    if (stage == 0) return "Choose a project folder to continue";
+                    if (stage == 1) return mSourceMode ? "Pick where to build it" : "Rebuild the APK to see it here";
+                    return null;
+                }
+            });
         setMode(false);
         // Folder from REAPER's "Edit, then Rebuild" button, otherwise the one used last time.
         String path = getIntent().getStringExtra(EXTRA_FOLDER);
@@ -872,6 +891,7 @@ public class RebuildActivity extends RedesignActivity {
             if (new File(f, "apktool.yml").isFile()) {
                 mFolder = f;
                 refreshFolder();
+                mWiz.snapTo(1); // coming from REAPER: straight to Build
             }
         }
     }
@@ -886,6 +906,13 @@ public class RebuildActivity extends RedesignActivity {
     // -------------------------------------------------------------------- build
 
     private void build(LinearLayout body) {
+        for (int i = 0; i < mStages.length; i++) {
+            mStages[i] = new LinearLayout(this);
+            mStages[i].setOrientation(LinearLayout.VERTICAL);
+            mStages[i].setVisibility(i == 0 ? View.VISIBLE : View.GONE);
+            body.addView(mStages[i], new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
         // ---- 1 · What did you modify?
         LinearLayout modeCard = UiKit.step(this, 1, "What did you modify?", null);
         mModeSeg = UiKit.segmented(this, new String[]{"Decompiled APK", "Source project"}, i -> setMode(i == 1));
@@ -895,10 +922,10 @@ public class RebuildActivity extends RedesignActivity {
         modeCard.addView(mModeSeg.view, sp);
         mModeHint = UiKit.small(this, "");
         modeCard.addView(mModeHint);
-        body.addView(modeCard, UiKit.cardParams(this));
+        mStages[0].addView(modeCard, UiKit.cardParams(this));
 
         // ---- 2 · Project folder
-        LinearLayout folderCard = UiKit.step(this, 2, "Project folder", null);
+        LinearLayout folderCard = UiKit.step(this, 0, "Project folder", null);
         mFolderRow = UiKit.infoRow(this, R.drawable.ic_folder_outline);
         mFolderRow.view.setOnClickListener(v -> chooseFolder());
         LinearLayout.LayoutParams fp = new LinearLayout.LayoutParams(
@@ -907,12 +934,12 @@ public class RebuildActivity extends RedesignActivity {
         folderCard.addView(mFolderRow.view, fp);
         folderCard.addView(new UiKit.ActionButton(this, "Choose folder", R.drawable.ic_search, false, v -> chooseFolder()),
             UiKit.fullWidth(this, 46, 14));
-        body.addView(folderCard, UiKit.cardParams(this));
+        mStages[0].addView(folderCard, UiKit.cardParams(this));
 
         // ---- 3 · APK mode: build on the phone
         LinearLayout apk = new LinearLayout(this);
         apk.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout buildCard = UiKit.step(this, 3, "Build", null);
+        LinearLayout buildCard = UiKit.step(this, 2, "Build", null);
         mRunBtn = new UiKit.ActionButton(this, "Rebuild & sign APK", R.drawable.ic_wrench, true, v -> onRunClicked());
         mCrashLog = new androidx.appcompat.widget.SwitchCompat(this);
         mCrashLog.setText("Add crash logger to the APK");
@@ -972,7 +999,7 @@ public class RebuildActivity extends RedesignActivity {
         apk.addView(mFailBox, new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
-        mResultCard = UiKit.step(this, 4, "Signed APK", null);
+        mResultCard = UiKit.step(this, 3, "Signed APK", null);
         mResult = new TextView(this);
         mResult.setTextSize(13);
         mResult.setLineSpacing(dp(2), 1f);
@@ -1001,15 +1028,14 @@ public class RebuildActivity extends RedesignActivity {
         mResultCard.addView(UiKit.link(this, "Copy file path", v -> {
             if (mLastApk != null) ShareKit.copy(this, "APK path", mLastApk.getPath());
         }));
-        mResultCard.setVisibility(View.GONE);
-        apk.addView(mResultCard, UiKit.cardParams(this));
+        mStages[2].addView(mResultCard, UiKit.cardParams(this));
         mApkBox = apk;
-        body.addView(apk);
+        mStages[1].addView(apk);
 
         // ---- 3 · Source mode: build elsewhere
         LinearLayout src = new LinearLayout(this);
         src.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout where = UiKit.step(this, 3, "Where should it be built?", null);
+        LinearLayout where = UiKit.step(this, 2, "Where should it be built?", null);
         where.addView(option(R.drawable.ic_cloud, "Build on GitHub", "Push with GitHub Sync, Actions builds the APK", v -> buildOnGithub()), wrap(16));
         where.addView(option(R.drawable.ic_desktop, "Build on a PC", "Zip to Downloads/Cremux for Android Studio", v -> buildOnPc()), wrap(10));
         mPcLink = UiKit.link(this, "Copy the PC build commands", v -> copyPc());
@@ -1017,7 +1043,7 @@ public class RebuildActivity extends RedesignActivity {
         where.addView(mPcLink);
         src.addView(where, UiKit.cardParams(this));
         mSrcBox = src;
-        body.addView(src);
+        mStages[1].addView(src);
     }
 
     private LinearLayout mResultCard;
@@ -1072,7 +1098,7 @@ public class RebuildActivity extends RedesignActivity {
         if (mBusy) return;
         if (source != mSourceMode) {
             mFolder = null;
-            mResultCard.setVisibility(View.GONE);
+            setResult(false);
             mPcLink.setVisibility(View.GONE);
         }
         mSourceMode = source;
@@ -1099,6 +1125,23 @@ public class RebuildActivity extends RedesignActivity {
             mFolderRow.title.setText(mFolder.getName());
             mFolderRow.sub.setText(display(mFolder));
         }
+        refreshWizard();
+    }
+
+    private void refreshWizard() {
+        if (mWiz != null) mWiz.refresh();
+    }
+
+    private void setResult(boolean has) {
+        mHasResult = has;
+        if (!has && mWiz != null && mWiz.stage() > 1) mWiz.snapTo(1);
+        refreshWizard();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (mWiz != null && mWiz.onBack()) return;
+        super.onBackPressed();
     }
 
     // ------------------------------------------------------------------ folders
@@ -1278,11 +1321,12 @@ public class RebuildActivity extends RedesignActivity {
         rememberFolder();
         mCancel.set(false);
         mBusy = true;
+        refreshWizard();
         mLogText.setLength(0);
         mLog.setText("");
         mLogScroll.setVisibility(View.VISIBLE);
         mFailBox.setVisibility(View.GONE);
-        mResultCard.setVisibility(View.GONE);
+        setResult(false);
         mProgress.setVisibility(View.VISIBLE);
         mRunBtn.setLabel("Stop");
         mRunBtn.setIcon(R.drawable.ic_stop);
@@ -1318,6 +1362,7 @@ public class RebuildActivity extends RedesignActivity {
             runOnUiThread(() -> {
                 if (isDestroyed()) return;
                 mBusy = false;
+                refreshWizard();
                 mHandler.removeCallbacks(mLogFlush);
                 mLogFlush.run(); // show whatever is still buffered
                 mProgress.setVisibility(View.GONE);
@@ -1335,7 +1380,8 @@ public class RebuildActivity extends RedesignActivity {
                             + "Those parts may be missing or crash in the app.\n" : "")
                         + "\nSigned with the standard debug key. If the original app is installed with a different "
                         + "signature, uninstall it first or Android will refuse the update.");
-                    mResultCard.setVisibility(View.VISIBLE);
+                    setResult(true);
+                    if (mWiz != null) mWiz.goTo(2);
                 } else {
                     mStatus.setText("Failed (exit " + code + "). See the log.");
                     mFailBox.setVisibility(View.VISIBLE);
@@ -1422,6 +1468,7 @@ public class RebuildActivity extends RedesignActivity {
         if (!needFolder()) return;
         final File project = mFolder;
         mBusy = true;
+        refreshWizard();
         mStatus.setText("");
         Toast.makeText(this, "Preparing the project…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
@@ -1442,6 +1489,7 @@ public class RebuildActivity extends RedesignActivity {
             final String n = note;
             runOnUiThread(() -> {
                 mBusy = false;
+                refreshWizard();
                 if (isDestroyed()) return;
                 if (err != null) {
                     Toast.makeText(this, "Could not prepare the project: " + err, Toast.LENGTH_LONG).show();
@@ -1486,6 +1534,7 @@ public class RebuildActivity extends RedesignActivity {
         if (!needFolder()) return;
         final File project = mFolder;
         mBusy = true;
+        refreshWizard();
         Toast.makeText(this, "Zipping the project…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
             String error = null;
@@ -1504,6 +1553,7 @@ public class RebuildActivity extends RedesignActivity {
             final String b = base;
             runOnUiThread(() -> {
                 mBusy = false;
+                refreshWizard();
                 if (isDestroyed()) return;
                 if (err != null) {
                     Toast.makeText(this, "Could not create the zip: " + err, Toast.LENGTH_LONG).show();

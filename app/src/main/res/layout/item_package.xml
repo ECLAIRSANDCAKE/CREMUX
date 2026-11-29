@@ -44,7 +44,7 @@
         android:layout_width="wrap_content"
         android:layout_height="38dp"
         android:layout_marginStart="10dp"
-        android:background="@drawable/bg_btn_tonal"
+        android:background="@drawable/ripple_btn_tonal"
         android:clickable="true"
         android:focusable="true"
         android:gravity="center"
@@ -52,5 +52,5 @@
         android:paddingStart="14dp"
         android:paddingEnd="14dp"
         android:textColor="?attr/tx_text"
-        android:textSize="13sp" />
+        android:textSize="13sp"  android:textStyle="bold" />
 </LinearLayout>

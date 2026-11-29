@@ -376,10 +376,10 @@ public class AiSettingsActivity extends RedesignActivity {
         b.setClickable(true);
         b.setFocusable(true);
         if (primary) {
-            b.setBackgroundResource(R.drawable.bg_btn_primary);
+            b.setBackgroundResource(R.drawable.ripple_btn_primary);
             b.setTextColor(ContextCompat.getColor(this, R.color.tx_on_accent));
         } else {
-            b.setBackgroundResource(R.drawable.ripple_card);
+            b.setBackgroundResource(R.drawable.ripple_btn_tonal);
             b.setTextColor(UiColors.attr(this, R.attr.tx_text));
         }
         b.setOnClickListener(l);

@@ -113,10 +113,10 @@ final class UiKit {
         b.setClickable(true);
         b.setFocusable(true);
         if (primary) {
-            b.setBackgroundResource(R.drawable.bg_btn_primary);
+            b.setBackgroundResource(R.drawable.ripple_btn_primary);
             b.setTextColor(ContextCompat.getColor(c, R.color.tx_on_accent));
         } else {
-            b.setBackgroundResource(R.drawable.ripple_card);
+            b.setBackgroundResource(R.drawable.ripple_btn_tonal);
             b.setTextColor(UiColors.attr(c, R.attr.tx_text));
         }
         b.setOnClickListener(l);
@@ -135,7 +135,7 @@ final class UiKit {
     static LinearLayout.LayoutParams cardParams(@NonNull Context c) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = dp(c, 14);
+        lp.topMargin = dp(c, 12);
         return lp;
     }
 
@@ -145,7 +145,7 @@ final class UiKit {
         LinearLayout card = new LinearLayout(c);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackgroundResource(R.drawable.bg_step_card);
-        card.setPadding(dp(c, 18), dp(c, 16), dp(c, 18), dp(c, 18));
+        card.setPadding(dp(c, 16), dp(c, 16), dp(c, 16), dp(c, 16));
 
         LinearLayout head = new LinearLayout(c);
         head.setOrientation(LinearLayout.HORIZONTAL);
@@ -158,7 +158,7 @@ final class UiKit {
         badge.setGravity(Gravity.CENTER);
         badge.setTextColor(UiColors.attr(c, R.attr.tx_text));
         badge.setBackgroundResource(R.drawable.bg_step_badge);
-        head.addView(badge, new LinearLayout.LayoutParams(dp(c, 28), dp(c, 28)));
+        if (number > 0) head.addView(badge, new LinearLayout.LayoutParams(dp(c, 28), dp(c, 28)));
 
         LinearLayout titles = new LinearLayout(c);
         titles.setOrientation(LinearLayout.VERTICAL);
@@ -176,7 +176,7 @@ final class UiKit {
             titles.addView(st);
         }
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-        tp.setMarginStart(dp(c, 12));
+        tp.setMarginStart(number > 0 ? dp(c, 12) : 0);
         head.addView(titles, tp);
         card.addView(head);
         return card;
@@ -310,10 +310,10 @@ final class UiKit {
             setFocusable(true);
             int fg;
             if (primary) {
-                setBackgroundResource(R.drawable.bg_btn_primary);
+                setBackgroundResource(R.drawable.ripple_btn_primary);
                 fg = ContextCompat.getColor(c, R.color.tx_on_accent);
             } else {
-                setBackgroundResource(R.drawable.ripple_card);
+                setBackgroundResource(R.drawable.ripple_btn_tonal);
                 fg = UiColors.attr(c, R.attr.tx_text);
             }
             mIcon = new ImageView(c);

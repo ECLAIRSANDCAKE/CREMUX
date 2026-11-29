@@ -68,7 +68,7 @@ public final class AiTools implements AiAgent.Tools {
         List<AiTool> list = new ArrayList<>();
         try {
             list.add(new AiTool(RUN_COMMAND,
-                "Run a shell command (bash) in the Termux environment and return its exit code and combined "
+                "Run a shell command (bash) in the Crémux Linux environment and return its exit code and combined "
                     + "stdout/stderr. Long output is truncated to the first and last part, so filter with head, grep or "
                     + "sed -n. Commands cannot read input; do not run interactive programs (use r2 -q -c '...' style "
                     + "batch flags).",
@@ -236,7 +236,7 @@ public final class AiTools implements AiAgent.Tools {
 
         File bash = new File(TermuxConstants.TERMUX_BIN_PREFIX_DIR_PATH, "bash");
         if (!bash.canExecute()) {
-            return new AiAgent.ToolOutcome("The Termux environment is not installed yet. Ask the user to open the "
+            return new AiAgent.ToolOutcome("The Linux environment is not installed yet. Ask the user to open the "
                 + "Terminal once and let the first-run setup finish.", true);
         }
         File dir = resolve(args.optString("workdir", ""));
