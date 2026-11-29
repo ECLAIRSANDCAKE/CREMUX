@@ -167,6 +167,18 @@ public class GitHubSyncActivity extends RedesignActivity {
                 }
             });
 
+        String[][] heads = {
+            {"GitHub account", "Connect with a token"}, {"Your files", "A zip or folder to push"},
+            {"Repository", "Where it goes"}, {"Push", "Send it to GitHub"}, {"Workflow runs", "Watch the build"}};
+        int[] icons = {R.drawable.ic_lock, R.drawable.ic_folder, R.drawable.ic_branch, R.drawable.ic_sync, R.drawable.ic_bolt};
+        for (int i = 0; i < stages.length; i++) {
+            if (i < 4 && stages[i].getChildAt(0) instanceof LinearLayout) {
+                LinearLayout card = (LinearLayout) stages[i].getChildAt(0);
+                if (card.getChildAt(0) instanceof TextView) card.getChildAt(0).setVisibility(View.GONE); // its number + title
+            }
+            stages[i].addView(StepWizard.header(this, icons[i], heads[i][0], heads[i][1]), 0);
+        }
+
         mModeUpdate.setOnClickListener(v -> setMode(false));
         mModeFresh.setOnClickListener(v -> setMode(true));
         mPush.setOnClickListener(v -> onPushClicked());

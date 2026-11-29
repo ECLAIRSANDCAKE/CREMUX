@@ -16,13 +16,13 @@
         android:layout_height="0dp"
         android:layout_weight="1"
         android:clipToPadding="false"
-        android:fillViewport="false"
+        android:fillViewport="true"
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
         android:paddingTop="4dp"
         android:paddingBottom="24dp">
 
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="vertical">
 
             <LinearLayout android:id="@+id/gh_stage_0" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
             <LinearLayout android:background="@drawable/bg_card" android:orientation="vertical" android:padding="16dp" android:layout_marginBottom="12dp" android:layout_width="match_parent" android:layout_height="wrap_content">

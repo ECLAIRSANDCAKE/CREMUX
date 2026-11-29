@@ -4,6 +4,8 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
+import android.widget.ImageView;
+import androidx.annotation.DrawableRes;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -238,5 +240,46 @@ public final class StepWizard {
         cur.setTranslationX(dx);
         cur.animate().alpha(1f).translationX(0f).setDuration(190).start();
         if (mScroll != null) mScroll.scrollTo(0, 0);
+    }
+
+    /** The centred icon + title + one-line subtitle that opens every step, so the page never feels bare. */
+    @NonNull
+    public static View header(@NonNull RedesignActivity a, @DrawableRes int icon, @NonNull String title,
+                              @NonNull String subtitle) {
+        float d = a.getResources().getDisplayMetrics().density;
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+        box.setPadding(0, Math.round(8 * d), 0, Math.round(18 * d));
+
+        ImageView tile = new ImageView(a);
+        tile.setImageResource(icon);
+        tile.setColorFilter(UiColors.attr(a, R.attr.tx_text));
+        tile.setBackgroundResource(R.drawable.bg_card);
+        int pad = Math.round(20 * d);
+        tile.setPadding(pad, pad, pad, pad);
+        box.addView(tile, new LinearLayout.LayoutParams(Math.round(72 * d), Math.round(72 * d)));
+
+        TextView t = new TextView(a);
+        t.setText(title);
+        t.setTextSize(22);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setGravity(Gravity.CENTER);
+        t.setTextColor(UiColors.attr(a, R.attr.tx_text));
+        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tp.topMargin = Math.round(14 * d);
+        box.addView(t, tp);
+
+        TextView st = new TextView(a);
+        st.setText(subtitle);
+        st.setTextSize(14);
+        st.setGravity(Gravity.CENTER);
+        st.setTextColor(UiColors.attr(a, R.attr.tx_text_2));
+        LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        sp.topMargin = Math.round(4 * d);
+        box.addView(st, sp);
+        return box;
     }
 }

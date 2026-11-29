@@ -983,8 +983,7 @@ public class RebuildActivity extends RedesignActivity {
         mFailBox.setVisibility(View.GONE);
         mFailBox.addView(new UiKit.ActionButton(this, "Skip errors & try anyway", R.drawable.ic_play, true, v -> onSkipClicked()),
             UiKit.fullWidth(this, 48, 10));
-        mFailBox.addView(UiKit.small(this, "Drops the resources and smali files the compiler rejects, in a temporary copy "
-            + "(your project is not changed), and builds again."));
+        mFailBox.addView(UiKit.small(this, "Skips files the compiler rejects, in a temporary copy."));
         LinearLayout failRow = new LinearLayout(this);
         failRow.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams f1 = new LinearLayout.LayoutParams(0, dp(46), 1f);
@@ -1044,6 +1043,12 @@ public class RebuildActivity extends RedesignActivity {
         src.addView(where, UiKit.cardParams(this));
         mSrcBox = src;
         mStages[1].addView(src);
+
+        UiKit.compactHead(buildCard);
+        UiKit.compactHead(mResultCard);
+        mStages[0].addView(StepWizard.header(this, R.drawable.ic_wrench, "Your project", "Decompiled folder or source"), 0);
+        mStages[1].addView(StepWizard.header(this, R.drawable.ic_play, "Build", "Compile and sign"), 0);
+        mStages[2].addView(StepWizard.header(this, R.drawable.ic_check_circle, "Signed APK", "Ready to install"), 0);
     }
 
     private LinearLayout mResultCard;
@@ -1376,10 +1381,8 @@ public class RebuildActivity extends RedesignActivity {
                     mResult.setText(apk.getName() + "  ·  " + UiKit.size(apk.length()) + "\n"
                         + display(apk) + "\n"
                         + (dl != null ? "Copied to Downloads/Cremux/" + apk.getName() + "\n" : "Could not copy to Downloads: " + dlErr + "\n")
-                        + (mSkipped ? "\nBuilt with some files skipped (lines starting with [skip] in the log). "
-                            + "Those parts may be missing or crash in the app.\n" : "")
-                        + "\nSigned with the standard debug key. If the original app is installed with a different "
-                        + "signature, uninstall it first or Android will refuse the update.");
+                        + (mSkipped ? "\nSome files were skipped (see [skip] in the log); parts may be missing.\n" : "")
+                        + "\nSigned with the debug key. Uninstall the original first if it was signed differently.");
                     setResult(true);
                     if (mWiz != null) mWiz.goTo(2);
                 } else {

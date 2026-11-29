@@ -158,10 +158,12 @@ final class UiKit {
         badge.setGravity(Gravity.CENTER);
         badge.setTextColor(UiColors.attr(c, R.attr.tx_text));
         badge.setBackgroundResource(R.drawable.bg_step_badge);
+        badge.setTag("step_badge");
         if (number > 0) head.addView(badge, new LinearLayout.LayoutParams(dp(c, 28), dp(c, 28)));
 
         LinearLayout titles = new LinearLayout(c);
         titles.setOrientation(LinearLayout.VERTICAL);
+        titles.setTag("step_titles");
         TextView t = new TextView(c);
         t.setText(title);
         t.setTextSize(16);
@@ -180,6 +182,24 @@ final class UiKit {
         head.addView(titles, tp);
         card.addView(head);
         return card;
+    }
+
+    /**
+     * Hides a step card's own number and title (the step's header already says it). Anything else in the
+     * header row, like a delete button, stays and moves to the right.
+     */
+    static void compactHead(@NonNull LinearLayout card) {
+        if (card.getChildCount() == 0 || !(card.getChildAt(0) instanceof LinearLayout)) return;
+        LinearLayout head = (LinearLayout) card.getChildAt(0);
+        boolean other = false;
+        for (int i = 0; i < head.getChildCount(); i++) {
+            View v = head.getChildAt(i);
+            Object tag = v.getTag();
+            if ("step_badge".equals(tag) || "step_titles".equals(tag)) v.setVisibility(View.GONE);
+            else other = true;
+        }
+        if (other) head.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        else head.setVisibility(View.GONE);
     }
 
     /** A log box with its own height that scrolls on its own even though the whole page scrolls too. */

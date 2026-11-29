@@ -265,10 +265,8 @@ public class DecompileActivity extends RedesignActivity {
         half2.topMargin = dp(14);
         pickRow.addView(new UiKit.ActionButton(this, "From ~/re", R.drawable.ic_list, false, v -> chooseFromRe()), half2);
         fileCard.addView(pickRow);
-        mAntiSplitBtn = new UiKit.ActionButton(this, "Merge split APKs (antisplit)", R.drawable.ic_package, false, v -> pickSplits());
+        mAntiSplitBtn = new UiKit.ActionButton(this, "Merge split APKs", R.drawable.ic_package, false, v -> pickSplits());
         fileCard.addView(mAntiSplitBtn, UiKit.fullWidth(this, 46, 10));
-        fileCard.addView(UiKit.small(this, "Pick an .xapk, .apks or .apkm, or select several .apk files at once "
-            + "(base + split_config…). They are merged into one signed APK that is then ready to decompile."));
         mStages[0].addView(fileCard, UiKit.cardParams(this));
 
         // ---- 2 · Tools
@@ -466,6 +464,16 @@ public class DecompileActivity extends RedesignActivity {
 
         refreshLevelChips();
         refreshSizeChips();
+        String[][] heads = {
+            {"Choose a file", "APK, DEX, JAR or a binary"},
+            {"Pick your tools", "Select one or more, then Decompile"},
+            {"Decompiled", "Browse it, or ask the AI"},
+            {"Package it", "Compress and share the output"}};
+        int[] icons = {R.drawable.ic_file, R.drawable.ic_tune, R.drawable.ic_folder, R.drawable.ic_package};
+        for (int i = 0; i < mStages.length; i++) {
+            UiKit.compactHead((LinearLayout) mStages[i].getChildAt(0));
+            mStages[i].addView(StepWizard.header(this, icons[i], heads[i][0], heads[i][1]), 0);
+        }
         buildWizard();
     }
 
