@@ -46,6 +46,12 @@ public class DashboardActivity extends RedesignActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Fresh start: show the 3-card walkthrough first. It returns here when finished or skipped.
+        if (!OnboardingActivity.isDone(this)) {
+            startActivity(new Intent(this, OnboardingActivity.class));
+            finish();
+            return;
+        }
         setContentView(R.layout.activity_dashboard);
 
         findViewById(R.id.btn_search).setOnClickListener(v ->

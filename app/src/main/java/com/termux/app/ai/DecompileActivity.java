@@ -8,6 +8,8 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Environment;
@@ -85,7 +87,18 @@ public class DecompileActivity extends RedesignActivity {
     private ProgressBar mRunProgress;
     private ScrollView mLogScroll;
     private TextView mLog;
-    private LinearLayout mResultBox;
+    // Wizard: one step on screen at a time.
+    private static final String[] STAGE_NAMES = {"File", "Tools", "Result", "Zip"};
+    private static final String[] NEXT_LABELS = {"Continue", "View result", "Zip it", "Done"};
+    private final LinearLayout[] mStages = new LinearLayout[4];
+    private final TextView[] mStepDots = new TextView[4];
+    private final TextView[] mStepNames = new TextView[4];
+    private final View[] mStepLines = new View[3];
+    private TextView mNavBack, mNavNext, mNavHint;
+    private ScrollView mPageScroll;
+    private int mStage = 0;
+    private boolean mHasOutput;
+    private boolean mAdvanceOnResult;
     private TextView mSummary;
     private UiKit.ActionButton mZipBtn;
     private ProgressBar mZipProgress;
@@ -146,6 +159,7 @@ public class DecompileActivity extends RedesignActivity {
         setContentView(R.layout.activity_decompile);
         setupHeader("REAPER", null);
         mBody = findViewById(R.id.dc_body);
+        mPageScroll = findViewById(R.id.dc_scroll);
         build();
         refreshChips();
         if (!handleIncoming(getIntent())) restoreLast();
@@ -181,6 +195,7 @@ public class DecompileActivity extends RedesignActivity {
         if (!f.isFile()) return;
         String saved = sp.getString("last_tools", null); // read before setInput() overwrites it
         setInput(f);
+        snapTo(1); // a repeat run starts on Tools
         if (saved == null) return;
         mSelected.clear();
         for (String id : saved.split(",")) {
@@ -214,6 +229,14 @@ public class DecompileActivity extends RedesignActivity {
 
     private void build() {
         final SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+
+        for (int i = 0; i < mStages.length; i++) {
+            mStages[i] = new LinearLayout(this);
+            mStages[i].setOrientation(LinearLayout.VERTICAL);
+            mStages[i].setVisibility(i == 0 ? View.VISIBLE : View.GONE);
+            mBody.addView(mStages[i], new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
 
         // ---- 1 · File
         LinearLayout fileCard = UiKit.step(this, 1, "File", null);
@@ -251,7 +274,7 @@ public class DecompileActivity extends RedesignActivity {
         fileCard.addView(mAntiSplitBtn, UiKit.fullWidth(this, 46, 10));
         fileCard.addView(UiKit.small(this, "Pick an .xapk, .apks or .apkm, or select several .apk files at once "
             + "(base + split_config…). They are merged into one signed APK that is then ready to decompile."));
-        mBody.addView(fileCard, UiKit.cardParams(this));
+        mStages[0].addView(fileCard, UiKit.cardParams(this));
 
         // ---- 2 · Tools
         LinearLayout toolCard = UiKit.step(this, 2, "Tools", null);
@@ -281,15 +304,15 @@ public class DecompileActivity extends RedesignActivity {
         toolCard.addView(mToolNote);
         mInstallLink = UiKit.link(this, "Install the missing tools…", v -> ReToolkit.promptInstall(this, this::refreshChips));
         toolCard.addView(mInstallLink);
-        mBody.addView(toolCard, UiKit.cardParams(this));
+        mStages[1].addView(toolCard, UiKit.cardParams(this));
 
         // ---- run
         mRunBtn = new UiKit.ActionButton(this, "Decompile", R.drawable.ic_play, true, v -> startDecompile());
         LinearLayout.LayoutParams runLp = UiKit.fullWidth(this, 54, 18);
-        mBody.addView(mRunBtn, runLp);
+        mStages[1].addView(mRunBtn, runLp);
         mRunHint = UiKit.small(this, "");
         mRunHint.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
-        mBody.addView(mRunHint);
+        mStages[1].addView(mRunHint);
         mAutoAi = new SwitchCompat(this);
         mAutoAi.setText("Open the AI chat when finished");
         mAutoAi.setTextColor(UiColors.attr(this, R.attr.tx_text_2));
@@ -300,19 +323,19 @@ public class DecompileActivity extends RedesignActivity {
         LinearLayout.LayoutParams aap = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         aap.topMargin = dp(10);
-        mBody.addView(mAutoAi, aap);
+        mStages[1].addView(mAutoAi, aap);
         mStopBtn = new UiKit.ActionButton(this, "Stop", R.drawable.ic_stop, false, v -> stop());
         mStopBtn.setVisibility(View.GONE);
-        mBody.addView(mStopBtn, UiKit.fullWidth(this, 46, 8));
+        mStages[1].addView(mStopBtn, UiKit.fullWidth(this, 46, 8));
 
         mRunProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         mRunProgress.setIndeterminate(true);
         mRunProgress.setVisibility(View.GONE);
         LinearLayout.LayoutParams pp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(4));
         pp.topMargin = dp(14);
-        mBody.addView(mRunProgress, pp);
+        mStages[1].addView(mRunProgress, pp);
         mStatus = UiKit.small(this, "");
-        mBody.addView(mStatus);
+        mStages[1].addView(mStatus);
 
         mLog = new TextView(this);
         mLog.setTypeface(Typeface.MONOSPACE);
@@ -326,13 +349,9 @@ public class DecompileActivity extends RedesignActivity {
         mLogScroll.addView(mLog);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(220));
         lp.topMargin = dp(8);
-        mBody.addView(mLogScroll, lp);
+        mStages[1].addView(mLogScroll, lp);
 
         // ---- result + zip (shown once there is output for the chosen file)
-        mResultBox = new LinearLayout(this);
-        mResultBox.setOrientation(LinearLayout.VERTICAL);
-        mResultBox.setVisibility(View.GONE);
-
         LinearLayout resultCard = UiKit.step(this, 3, "Result", null);
         mSummary = new TextView(this);
         mSummary.setTextSize(13);
@@ -355,7 +374,7 @@ public class DecompileActivity extends RedesignActivity {
         });
         mRebuildBtn.setVisibility(View.GONE);
         resultCard.addView(mRebuildBtn, UiKit.fullWidth(this, 46, 8));
-        mResultBox.addView(resultCard, UiKit.cardParams(this));
+        mStages[2].addView(resultCard, UiKit.cardParams(this));
 
         LinearLayout zipCard = UiKit.step(this, 4, "Zip the result", null);
         zipCard.addView(UiKit.small(this, "Compression"));
@@ -448,11 +467,193 @@ public class DecompileActivity extends RedesignActivity {
         mJoinLink = UiKit.link(this, "Copy the command that joins the parts", v -> copyJoin());
         mJoinLink.setVisibility(View.GONE);
         zipCard.addView(mJoinLink);
-        mResultBox.addView(zipCard, UiKit.cardParams(this));
+        mStages[3].addView(zipCard, UiKit.cardParams(this));
 
-        mBody.addView(mResultBox);
         refreshLevelChips();
         refreshSizeChips();
+        buildWizard();
+    }
+
+    // ------------------------------------------------------------------- wizard
+
+    private boolean reachable(int stage) {
+        if (stage <= 0) return true;
+        if (mInput == null || !mInput.isFile()) return false;
+        return stage == 1 || mHasOutput;
+    }
+
+    private void buildWizard() {
+        LinearLayout bar = findViewById(R.id.dc_stepper);
+        for (int i = 0; i < STAGE_NAMES.length; i++) {
+            final int stage = i;
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setGravity(Gravity.CENTER_HORIZONTAL);
+            col.setOnClickListener(v -> goTo(stage));
+
+            TextView dot = new TextView(this);
+            dot.setGravity(Gravity.CENTER);
+            dot.setTextSize(13);
+            dot.setTypeface(Typeface.DEFAULT_BOLD);
+            col.addView(dot, new LinearLayout.LayoutParams(dp(28), dp(28)));
+            mStepDots[i] = dot;
+
+            TextView name = new TextView(this);
+            name.setText(STAGE_NAMES[i]);
+            name.setTextSize(11.5f);
+            name.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            np.topMargin = dp(5);
+            col.addView(name, np);
+            mStepNames[i] = name;
+
+            bar.addView(col, new LinearLayout.LayoutParams(dp(56), LinearLayout.LayoutParams.WRAP_CONTENT));
+            if (i < STAGE_NAMES.length - 1) {
+                View line = new View(this);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(2), 1f);
+                lp.topMargin = dp(13);
+                lp.setMargins(dp(2), dp(13), dp(2), 0);
+                bar.addView(line, lp);
+                mStepLines[i] = line;
+            }
+        }
+
+        mNavBack = findViewById(R.id.dc_nav_back);
+        mNavNext = findViewById(R.id.dc_nav_next);
+        mNavHint = findViewById(R.id.dc_nav_hint);
+        mNavBack.setOnClickListener(v -> goTo(mStage - 1));
+        mNavNext.setOnClickListener(v -> {
+            if (mStage >= STAGE_NAMES.length - 1) finish();
+            else goTo(mStage + 1);
+        });
+        refreshWizard();
+    }
+
+    private static GradientDrawable circle(int fill, int stroke) {
+        GradientDrawable d = new GradientDrawable();
+        d.setShape(GradientDrawable.OVAL);
+        d.setColor(fill);
+        d.setStroke(2, stroke);
+        return d;
+    }
+
+    /** Repaints the step bar and the Back / Continue buttons for the current step. */
+    private void refreshWizard() {
+        if (mNavNext == null) return;
+        int accent = UiColors.attr(this, R.attr.tx_accent);
+        int green = UiColors.attr(this, R.attr.tx_green);
+        int text = UiColors.attr(this, R.attr.tx_text);
+        int muted = UiColors.attr(this, R.attr.tx_text_2);
+        int surface = UiColors.attr(this, R.attr.tx_surface_2);
+        int stroke = UiColors.attr(this, R.attr.tx_stroke);
+        int onAccent = getResources().getColor(R.color.tx_on_accent);
+        for (int i = 0; i < STAGE_NAMES.length; i++) {
+            TextView dot = mStepDots[i];
+            boolean ok = reachable(i);
+            if (i == mStage) {
+                dot.setBackground(circle(accent, accent));
+                dot.setTextColor(onAccent);
+                dot.setText(String.valueOf(i + 1));
+            } else if (i < mStage) {
+                dot.setBackground(circle(green, green));
+                dot.setTextColor(0xFFFFFFFF);
+                dot.setText("\u2713");
+            } else {
+                dot.setBackground(circle(surface, stroke));
+                dot.setTextColor(muted);
+                dot.setText(String.valueOf(i + 1));
+            }
+            dot.setAlpha(ok || i == mStage ? 1f : 0.5f);
+            mStepNames[i].setTextColor(i == mStage ? text : muted);
+            mStepNames[i].setTypeface(i == mStage ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            if (i < mStepLines.length) mStepLines[i].setBackgroundColor(i < mStage ? green : stroke);
+        }
+
+        mNavBack.setVisibility(mStage > 0 ? View.VISIBLE : View.INVISIBLE);
+        mNavBack.setEnabled(!mBusy);
+        mNavBack.setAlpha(mBusy ? 0.4f : 1f);
+        mNavNext.setText(NEXT_LABELS[mStage]);
+
+        boolean last = mStage == STAGE_NAMES.length - 1;
+        boolean canGo = !mBusy && (last || reachable(mStage + 1));
+        mNavNext.setEnabled(canGo);
+        mNavNext.setAlpha(canGo ? 1f : 0.4f);
+
+        String hint = "";
+        if (mBusy) hint = "Working\u2026 you can leave this step once it finishes";
+        else if (mStage == 0 && !canGo) hint = "Choose a file to continue";
+        else if (mStage == 1 && !canGo) hint = "Run Decompile to see the result";
+        mNavHint.setText(hint);
+        mNavHint.setVisibility(hint.isEmpty() ? View.GONE : View.VISIBLE);
+    }
+
+    private void setHasOutput(boolean has) {
+        mHasOutput = has;
+        if (!has && mStage > 1) snapTo(1);
+        refreshWizard();
+    }
+
+    /** Jumps to a step with no animation (used when the page is reset or restored). */
+    private void snapTo(int stage) {
+        mStage = stage;
+        for (int i = 0; i < mStages.length; i++) {
+            mStages[i].animate().cancel();
+            mStages[i].setAlpha(1f);
+            mStages[i].setTranslationX(0f);
+            mStages[i].setVisibility(i == stage ? View.VISIBLE : View.GONE);
+        }
+        refreshWizard();
+    }
+
+    /** Slides to another step. Blocked while a job runs and while the step is not unlocked yet. */
+    private void goTo(final int stage) {
+        if (stage == mStage || stage < 0 || stage >= mStages.length) return;
+        if (mBusy) {
+            Toast.makeText(this, "Finish or stop the current job first.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!reachable(stage)) {
+            Toast.makeText(this, stage == 1 ? "Choose a file first." : "Run Decompile first.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final float dx = dp(28) * (stage > mStage ? 1 : -1);
+        mStage = stage;
+        refreshWizard();
+        View outgoing = null;
+        for (int i = 0; i < mStages.length; i++) {
+            mStages[i].animate().cancel();
+            if (i != stage && mStages[i].getVisibility() == View.VISIBLE) outgoing = mStages[i];
+        }
+        if (outgoing == null) {
+            revealStage(dx);
+            return;
+        }
+        outgoing.animate().alpha(0f).translationX(-dx).setDuration(110).withEndAction(() -> revealStage(dx)).start();
+    }
+
+    private void revealStage(float dx) {
+        for (int i = 0; i < mStages.length; i++) {
+            LinearLayout st = mStages[i];
+            st.animate().cancel();
+            st.setAlpha(1f);
+            st.setTranslationX(0f);
+            st.setVisibility(i == mStage ? View.VISIBLE : View.GONE);
+        }
+        LinearLayout cur = mStages[mStage];
+        cur.setAlpha(0f);
+        cur.setTranslationX(dx);
+        cur.animate().alpha(1f).translationX(0f).setDuration(190).start();
+        if (mPageScroll != null) mPageScroll.scrollTo(0, 0);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (!isSearchOpen() && mStage > 0 && !mBusy) {
+            goTo(mStage - 1);
+            return;
+        }
+        super.onBackPressed();
     }
 
     @DrawableRes
@@ -718,6 +919,8 @@ public class DecompileActivity extends RedesignActivity {
         refreshChips();
         rememberChoice();
         mDeleteBtn.setVisibility(View.VISIBLE);
+        if (mStage > 1) snapTo(1);
+        refreshWizard();
         mLogScroll.setVisibility(View.GONE);
         mStatus.setText("");
         mZipResult.setText("");
@@ -769,8 +972,9 @@ public class DecompileActivity extends RedesignActivity {
         mZipResult.setText("");
         mZipProgress.setVisibility(View.GONE);
         mJoinLink.setVisibility(View.GONE);
-        mResultBox.setVisibility(View.GONE);
         mRebuildBtn.setVisibility(View.GONE);
+        mHasOutput = false;
+        snapTo(0);
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove("last_file").apply();
         refreshChips();
     }
@@ -786,6 +990,7 @@ public class DecompileActivity extends RedesignActivity {
         mZipBtn.setEnabled(!busy);
         if (mAntiSplitBtn != null) mAntiSplitBtn.setEnabled(!busy);
         refreshRunState();
+        refreshWizard();
         mStopBtn.setVisibility(busy ? View.VISIBLE : View.GONE);
         mRunProgress.setVisibility(busy && !zipping ? View.VISIBLE : View.GONE);
         if (busy) {
@@ -916,6 +1121,8 @@ public class DecompileActivity extends RedesignActivity {
                 setBusy(false, false);
                 mHandler.removeCallbacks(mTicker);
                 mStatus.setText(wasCancelled ? "Stopped." : (total[0] > 0 ? "Finished." : "Finished, but no output was produced. See the log."));
+                // Finished cleanly: slide on to the Result step (unless the AI chat is about to open).
+                mAdvanceOnResult = !wasCancelled && total[0] > 0 && !mAutoAi.isChecked();
                 refreshResult();
                 if (!wasCancelled && total[0] > 0 && mAutoAi.isChecked()) askAi();
             });
@@ -933,7 +1140,7 @@ public class DecompileActivity extends RedesignActivity {
     /** Shows or hides the result/zip section depending on whether the chosen file has output. */
     private void refreshResult() {
         if (mInput == null) {
-            mResultBox.setVisibility(View.GONE);
+            setHasOutput(false);
             return;
         }
         final File root = outRoot();
@@ -943,10 +1150,11 @@ public class DecompileActivity extends RedesignActivity {
             runOnUiThread(() -> {
                 if (isDestroyed() || gen != mScanGen) return; // a newer scan superseded this one
                 if (sc[0] == 0) {
-                    mResultBox.setVisibility(View.GONE);
+                    mAdvanceOnResult = false;
+                    setHasOutput(false);
                     return;
                 }
-                mResultBox.setVisibility(View.VISIBLE);
+                setHasOutput(true);
                 mRebuildBtn.setVisibility(new File(root, DecompileTools.APKTOOL.subdir + "/apktool.yml").isFile()
                     ? View.VISIBLE : View.GONE);
                 StringBuilder sb = new StringBuilder();
@@ -958,6 +1166,10 @@ public class DecompileActivity extends RedesignActivity {
                     for (File s : subs) if (s.isDirectory()) sb.append("\n   ").append(s.getName()).append("/");
                 }
                 mSummary.setText(sb);
+                if (mAdvanceOnResult) {
+                    mAdvanceOnResult = false;
+                    goTo(2);
+                }
             });
         }, "cremux-decompile-scan").start();
     }

@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shared hero panel. Height is set per page by the activity. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/hero"
+    android:layout_width="match_parent"
+    android:layout_height="220dp"
+    android:background="@drawable/bg_onboard_hero"
+    android:clipChildren="false">
+
+    <View
+        android:id="@+id/hero_glow"
+        android:layout_width="260dp"
+        android:layout_height="260dp"
+        android:layout_gravity="center"
+        android:background="@drawable/bg_onboard_glow" />
+
+    <View
+        android:id="@+id/hero_ring_1"
+        android:layout_width="170dp"
+        android:layout_height="170dp"
+        android:layout_gravity="center"
+        android:background="@drawable/bg_onboard_ring" />
+
+    <View
+        android:id="@+id/hero_ring_2"
+        android:layout_width="240dp"
+        android:layout_height="240dp"
+        android:layout_gravity="center"
+        android:background="@drawable/bg_onboard_ring" />
+
+    <FrameLayout
+        android:id="@+id/hero_icon_box"
+        android:layout_width="92dp"
+        android:layout_height="92dp"
+        android:layout_gravity="center"
+        android:background="@drawable/bg_onboard_icon">
+
+        <ImageView
+            android:id="@+id/hero_icon"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:layout_gravity="center"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_brand" />
+    </FrameLayout>
+</FrameLayout>
