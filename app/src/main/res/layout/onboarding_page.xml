@@ -13,7 +13,6 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="@drawable/bg_card"
-        android:clipToOutline="true"
         android:fillViewport="true"
         android:scrollbars="none">
 
@@ -34,7 +33,6 @@
                     android:id="@+id/page_kicker"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:letterSpacing="0.12"
                     android:textAllCaps="true"
                     android:textColor="?attr/tx_text_2"
                     android:textSize="11.5sp"

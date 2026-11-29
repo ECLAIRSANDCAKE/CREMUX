@@ -202,7 +202,9 @@ public class OnboardingActivity extends RedesignActivity {
     }
 
     private void bindText(View page, String kicker, String title, String body) {
-        ((TextView) page.findViewById(R.id.page_kicker)).setText(kicker);
+        TextView kickerView = page.findViewById(R.id.page_kicker);
+        kickerView.setText(kicker);
+        kickerView.setLetterSpacing(0.12f);
         ((TextView) page.findViewById(R.id.page_title)).setText(title);
         ((TextView) page.findViewById(R.id.page_body)).setText(body);
     }
