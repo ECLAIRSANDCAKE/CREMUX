@@ -154,14 +154,14 @@ public class GitHubSyncActivity extends RedesignActivity {
                 @Override public boolean isBusy() { return mRunning; }
                 @Override public boolean isReachable(int stage) {
                     if (stage >= 1 && !GitHubCredentials.hasCredentials(GitHubSyncActivity.this)) return false;
-                    if (stage >= 2 && mSourceUri == null) return false;
-                    return stage < 3 || mRepo != null;
+                    if (stage == 3 && mSourceUri == null) return false; // pushing needs files
+                    return stage < 3 || mRepo != null;                  // viewing runs only needs a repo
                 }
                 @Override public String hintFor(int stage) {
                     switch (stage) {
                         case 0: return "Connect your GitHub account to continue";
                         case 1: return "Pick a zip or folder to continue";
-                        case 2: return "Choose a repository to continue";
+                        case 2: return mRepo == null ? "Choose a repository to continue" : "To push, pick a zip or folder in Source (tap Runs to just view builds)";
                         default: return null;
                     }
                 }
@@ -193,6 +193,7 @@ public class GitHubSyncActivity extends RedesignActivity {
             mSource.setText("Zip: " + new java.io.File(preset).getName());
             mWiz.snapTo(GitHubCredentials.hasCredentials(this) ? 2 : 0); // arriving with a zip: next is the repo
         }
+        else if (GitHubCredentials.hasCredentials(this)) mWiz.snapTo(2); // already signed in: skip Account and Source
         mWiz.refresh();
     }
 

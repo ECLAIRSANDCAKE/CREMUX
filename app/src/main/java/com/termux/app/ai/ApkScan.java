@@ -31,10 +31,29 @@ final class ApkScan {
     String framework = "";
     boolean resObfuscated;
 
+    private static final java.util.regex.Pattern DEX_NAME = java.util.regex.Pattern.compile("classes\\d*\\.dex");
+    private static final java.util.Map<String, ApkScan> CACHE = new java.util.HashMap<>();
+
     private ApkScan() { }
 
+    /** Scanning walks every zip entry; the screen asks several times for the same file, so remember the answer. */
     @NonNull
     static ApkScan scan(@NonNull File f) {
+        String key = f.getPath() + '|' + f.length() + '|' + f.lastModified();
+        synchronized (CACHE) {
+            ApkScan hit = CACHE.get(key);
+            if (hit != null) return hit;
+        }
+        ApkScan r = scanUncached(f);
+        synchronized (CACHE) {
+            if (CACHE.size() > 8) CACHE.clear();
+            CACHE.put(key, r);
+        }
+        return r;
+    }
+
+    @NonNull
+    private static ApkScan scanUncached(@NonNull File f) {
         ApkScan r = new ApkScan();
         String n = f.getName().toLowerCase(Locale.US);
         r.split = n.endsWith(".apks") || n.endsWith(".xapk") || n.endsWith(".apkm");
@@ -48,7 +67,7 @@ final class ApkScan {
             while (en.hasMoreElements()) {
                 String name = en.nextElement().getName();
                 String lower = name.toLowerCase(Locale.US);
-                if (lower.matches("classes\\d*\\.dex")) r.dexCount++;
+                if (DEX_NAME.matcher(lower).matches()) r.dexCount++;
                 if (lower.startsWith("lib/") && lower.endsWith(".so")) {
                     String[] p = name.split("/");
                     if (p.length >= 3) {

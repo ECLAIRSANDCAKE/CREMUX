@@ -165,7 +165,7 @@ public final class ZipSplitter {
         // parent is resolved once per folder instead of once per file.
         for (File k : kids) {
             // Skip symbolic links: following them could loop forever or escape the folder.
-            if (!k.getCanonicalPath().equals(k.getPath())) continue;
+            if (isSymlink(k)) continue;
             if (k.isDirectory()) {
                 if (filter != null && filter.skip(k)) continue;
                 collect(k, out, total, filter);
@@ -173,6 +173,15 @@ public final class ZipSplitter {
                 out.add(k);
                 total[0] += k.length();
             }
+        }
+    }
+
+    /** One lstat call; much cheaper than getCanonicalPath(), which resolves every path component. */
+    private static boolean isSymlink(File f) {
+        try {
+            return android.system.OsConstants.S_ISLNK(android.system.Os.lstat(f.getPath()).st_mode);
+        } catch (android.system.ErrnoException | RuntimeException e) {
+            return true; // unreadable or vanished: leave it out, as before
         }
     }
 
