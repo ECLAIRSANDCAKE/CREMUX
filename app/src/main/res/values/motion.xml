@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Crémux motion: window transitions are picked at runtime by Motion.java (smooth = 90Hz+, snappy = 60Hz). -->
+<resources>
+    <item name="cx_no_press" type="id"/>
+
+    <style name="CxWindowAnim.Smooth" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/cx_open_enter_smooth</item>
+        <item name="android:activityOpenExitAnimation">@anim/cx_open_exit_smooth</item>
+        <item name="android:activityCloseEnterAnimation">@anim/cx_close_enter_smooth</item>
+        <item name="android:activityCloseExitAnimation">@anim/cx_close_exit_smooth</item>
+    </style>
+
+    <style name="CxWindowAnim.Snappy" parent="@android:style/Animation.Activity">
+        <item name="android:activityOpenEnterAnimation">@anim/cx_open_enter_snappy</item>
+        <item name="android:activityOpenExitAnimation">@anim/cx_open_exit_snappy</item>
+        <item name="android:activityCloseEnterAnimation">@anim/cx_close_enter_snappy</item>
+        <item name="android:activityCloseExitAnimation">@anim/cx_close_exit_snappy</item>
+    </style>
+
+    <style name="CxDialogAnim" parent="@android:style/Animation.Dialog">
+        <item name="android:windowEnterAnimation">@anim/cx_dialog_in</item>
+        <item name="android:windowExitAnimation">@anim/cx_dialog_out</item>
+    </style>
+</resources>

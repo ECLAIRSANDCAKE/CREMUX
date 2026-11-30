@@ -67,13 +67,21 @@ public class OnboardingActivity extends RedesignActivity {
         mPager.setAdapter(new Adapter());
         mPager.setOffscreenPageLimit(PAGE_COUNT);
         mPager.setPageMargin(dp(4));
+        final boolean smooth = Motion.isSmooth();
         mPager.setPageTransformer(false, (page, position) -> {
-            // Gentle scale + fade as cards slide past each other.
             float abs = Math.abs(position);
-            float scale = 1f - 0.06f * Math.min(1f, abs);
-            page.setScaleX(scale);
-            page.setScaleY(scale);
-            page.setAlpha(1f - 0.45f * Math.min(1f, abs));
+            if (abs >= 1f) { // fully off screen: park it cheaply, no per-frame work
+                page.setAlpha(smooth ? 0.55f : 1f);
+                return;
+            }
+            if (smooth) {
+                // Gentle scale + fade as cards slide past each other (120Hz can afford it).
+                float scale = 1f - 0.06f * abs;
+                page.setScaleX(scale);
+                page.setScaleY(scale);
+                page.setAlpha(1f - 0.45f * abs);
+            }
+            // Parallax on the hero is only a translation, cheap enough for 60Hz low-end devices too.
             View hero = page.findViewById(R.id.hero_icon_box);
             if (hero != null) hero.setTranslationX(-position * page.getWidth() * 0.18f);
         });
@@ -178,7 +186,11 @@ public class OnboardingActivity extends RedesignActivity {
     private void bindHero(View page, @DrawableRes int icon, int heightDp) {
         page.findViewById(R.id.hero).getLayoutParams().height = dp(heightDp);
         ((ImageView) page.findViewById(R.id.hero_icon)).setImageResource(icon);
-        // Slow, endless drift on the rings so the hero feels alive.
+        // Endless idle motion keeps the GPU busy every frame, so only run it where there is headroom.
+        if (!Motion.isSmooth()) {
+            page.findViewById(R.id.hero_glow).setAlpha(0.8f);
+            return;
+        }
         spin(page.findViewById(R.id.hero_ring_1), 18000);
         spin(page.findViewById(R.id.hero_ring_2), 26000);
         ObjectAnimator pulse = ObjectAnimator.ofFloat(page.findViewById(R.id.hero_glow), View.ALPHA, 0.55f, 1f);

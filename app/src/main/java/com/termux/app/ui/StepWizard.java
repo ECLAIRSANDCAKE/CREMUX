@@ -224,7 +224,8 @@ public final class StepWizard {
             reveal(dx);
             return;
         }
-        outgoing.animate().alpha(0f).translationX(-dx).setDuration(110).withEndAction(() -> reveal(dx)).start();
+        outgoing.animate().alpha(0f).translationX(-dx).setDuration(Motion.dur(120, 90))
+            .setInterpolator(Motion.EXIT).withLayer().withEndAction(() -> reveal(dx)).start();
     }
 
     private void reveal(float dx) {
@@ -238,7 +239,8 @@ public final class StepWizard {
         LinearLayout cur = mStages[mStage];
         cur.setAlpha(0f);
         cur.setTranslationX(dx);
-        cur.animate().alpha(1f).translationX(0f).setDuration(190).start();
+        cur.animate().alpha(1f).translationX(0f).setDuration(Motion.dur(300, 190))
+            .setInterpolator(Motion.ENTER).withLayer().start();
         if (mScroll != null) mScroll.scrollTo(0, 0);
     }
 

@@ -34,6 +34,9 @@ public class TermuxApplication extends Application {
 
         Logger.logDebug("Starting Application");
 
+        // Refresh-rate aware window transitions and tap feedback for every screen
+        com.termux.app.ui.Motion.install(this);
+
         // Set TermuxBootstrap.TERMUX_APP_PACKAGE_MANAGER and TermuxBootstrap.TERMUX_APP_PACKAGE_VARIANT
         TermuxBootstrap.setTermuxPackageManagerAndVariant(BuildConfig.TERMUX_PACKAGE_VARIANT);
 

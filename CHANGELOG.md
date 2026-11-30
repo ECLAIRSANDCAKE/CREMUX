@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Motion system: 120Hz-aware window transitions, dialog animations, tap feedback and wizard steps; shorter, lighter variants on 60Hz devices
+
 ## 1.0.0
 First public release.
 - REAPER decompiler: jadx, apktool, radare2, Ghidra, native triage
