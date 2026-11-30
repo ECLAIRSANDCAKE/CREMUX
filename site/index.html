@@ -3,378 +3,236 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Crémux — Reverse engineer anything in your pocket</title>
-<meta name="description" content="Decompile, edit, rebuild and sign Android apps entirely on your phone. jadx, apktool, Ghidra and radare2 in one app. Built on Termux.">
-<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#ffffff">
 <meta property="og:title" content="Crémux"><meta property="og:description" content="Reverse engineer anything in your pocket."><meta property="og:image" content="assets/social.png"><meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="assets/logo.png">
+<title>Crémux — Reverse engineer anything in your pocket</title>
+
+<meta name="description" content="Decompile, edit, rebuild and sign Android apps entirely on your phone.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
 <style>
+/* Layout: white by default, centered hero, then one phone showcase driven by a tab list. Mono black and white only. */
 :root{
   --bg:#fff; --surface:#f4f4f5; --surface-2:#e9e9eb; --line:#e0e0e3;
   --fg:#0a0a0a; --fg-2:#55555c; --fg-3:#8a8a92;
-  --inv-bg:#0a0a0a; --inv-fg:#fff;
-  --r-sm:14px; --r-md:18px; --r-lg:28px;
-  --pad:16px; --max:1040px;
+  --inv-bg:#0a0a0a; --inv-fg:#fff; --shadow:rgba(0,0,0,.12);
+  --display:"Space Grotesk","Inter",system-ui,sans-serif;
+  --sans:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
-  --sans:system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",sans-serif;
+  --max:1040px; color-scheme:light;
 }
-@media (prefers-color-scheme:dark){
-  :root:not([data-theme="light"]){
-    --bg:#000; --surface:#0f0f10; --surface-2:#1a1a1c; --line:#26262a;
-    --fg:#fff; --fg-2:#a1a1a8; --fg-3:#6b6b73;
-    --inv-bg:#fff; --inv-fg:#000;
-  }
-}
+/* light by default; dark only when the toggle is used */
 :root[data-theme="dark"]{
   --bg:#000; --surface:#0f0f10; --surface-2:#1a1a1c; --line:#26262a;
   --fg:#fff; --fg-2:#a1a1a8; --fg-3:#6b6b73;
-  --inv-bg:#fff; --inv-fg:#000;
+  --inv-bg:#fff; --inv-fg:#000; --shadow:rgba(255,255,255,.06); color-scheme:dark;
 }
-*{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
-html{scroll-behavior:smooth;scroll-padding-top:16px;-webkit-text-size-adjust:100%}
-body{
-  background:var(--bg);color:var(--fg);font:400 15px/1.5 var(--sans);
-  -webkit-font-smoothing:antialiased;
-  padding-bottom:calc(96px + env(safe-area-inset-bottom));
-  overflow-x:hidden;
-}
+*{box-sizing:border-box;margin:0}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--fg);font:400 16px/1.6 var(--sans);-webkit-font-smoothing:antialiased;overflow-x:hidden}
 a{color:inherit;text-decoration:none}
 img{display:block;max-width:100%}
-svg.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
-.wrap{max-width:var(--max);margin:0 auto;padding:0 var(--pad)}
-section{padding:40px 0}
-h1,h2,h3{letter-spacing:-.02em;line-height:1.1}
-h2{font-size:28px;font-weight:700}
-.eyebrow{font-size:11px;font-weight:600;letter-spacing:.12em;text-transform:uppercase;color:var(--fg-3);margin-bottom:10px}
-.lead{color:var(--fg-2);font-size:15px;margin-top:10px;max-width:46ch}
+:focus-visible{outline:2px solid var(--fg);outline-offset:3px;border-radius:8px}
+.wrap{max-width:var(--max);margin:0 auto;padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
+h1,h2{font-family:var(--display);letter-spacing:-.035em;line-height:1.02;text-wrap:balance}
+svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 
-/* header */
-.top{
-  display:flex;align-items:center;justify-content:space-between;
-  padding:calc(12px + env(safe-area-inset-top)) var(--pad) 12px;
-  max-width:var(--max);margin:0 auto;
-}
-.brand{display:flex;align-items:center;gap:12px;font-weight:700;font-size:17px;letter-spacing:-.01em}
-.brand img{width:40px;height:40px;border-radius:12px}
-.icon-btn{
-  width:44px;height:44px;border-radius:50%;border:1px solid var(--line);
-  display:grid;place-items:center;background:transparent;color:var(--fg);cursor:pointer;
-  transition:transform .12s,background .15s;
-}
-.icon-btn:active{transform:scale(.92);background:var(--surface)}
-.top-actions{display:flex;gap:8px}
-
-/* hero */
-.hero{padding:28px 0 24px;text-align:left}
-.hero h1{font-size:clamp(40px,11vw,76px);font-weight:800;letter-spacing:-.035em;line-height:1}
-.hero h1 span{color:var(--fg-3)}
-.hero .lead{font-size:17px;margin-top:16px}
-.cta{display:flex;flex-direction:column;gap:10px;margin-top:28px}
-.btn{
-  height:52px;border-radius:var(--r-md);display:flex;align-items:center;justify-content:center;gap:10px;
-  font-weight:700;font-size:15px;border:1px solid var(--line);color:var(--fg);background:transparent;
-  transition:transform .12s,opacity .15s,background .15s;cursor:pointer;font-family:inherit;
-}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:10px;height:52px;padding:0 28px;border-radius:999px;
+  font:600 15px var(--sans);border:1px solid var(--line);color:var(--fg);background:transparent;cursor:pointer;transition:transform .12s,background .15s}
+.btn:hover{background:var(--surface)}
 .btn:active{transform:scale(.97)}
 .btn.primary{background:var(--inv-bg);color:var(--inv-fg);border-color:var(--inv-bg)}
-.btn.sm{height:46px}
-.chips{display:flex;gap:8px;flex-wrap:wrap;margin-top:20px}
-.chip{
-  font-size:12px;font-weight:600;padding:6px 12px;border-radius:var(--r-lg);
-  border:1px solid var(--line);color:var(--fg-2);
-}
-.pipe{
-  margin-top:28px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface);
-  padding:14px 16px;font:12px/1.7 var(--mono);color:var(--fg-2);overflow-x:auto;white-space:nowrap;
-  scrollbar-width:none;
-}
-.pipe::-webkit-scrollbar{display:none}
-.pipe b{color:var(--fg);font-weight:600}
+.btn.primary:hover{background:var(--inv-bg);opacity:.88}
 
-/* phones */
-.shots{margin:0 calc(var(--pad) * -1);padding:4px var(--pad) 8px;
-  display:flex;gap:14px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;
-  scroll-padding:0 var(--pad);-webkit-overflow-scrolling:touch}
-.shots::-webkit-scrollbar{display:none}
-.shot{flex:none;width:min(62vw,250px);scroll-snap-align:start}
-.phone{
-  border-radius:34px;padding:6px;background:var(--surface-2);border:1px solid var(--line);
-}
-.phone img{border-radius:28px;width:100%;aspect-ratio:9/20;object-fit:cover;background:#000}
-.shot figcaption{margin-top:12px;font-size:13px;color:var(--fg-2);text-align:center}
-.shot figcaption b{color:var(--fg);font-weight:600;display:block;font-size:15px}
-.dots{display:flex;justify-content:center;gap:6px;margin-top:14px}
-.dots i{width:6px;height:6px;border-radius:3px;background:var(--surface-2);transition:width .25s,background .25s}
-.dots i.on{width:18px;background:var(--fg)}
+/* header */
+.bar{display:flex;align-items:center;justify-content:space-between;height:72px}
+.brand{display:flex;align-items:center;gap:12px;font:600 18px var(--display);letter-spacing:-.01em}
+.brand img{width:34px;height:34px;border-radius:10px}
+.tools{display:flex;gap:8px}
+.icon-btn{width:42px;height:42px;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;background:transparent;color:var(--fg);cursor:pointer}
+.icon-btn:hover{background:var(--surface)}
 
-/* cards */
-.stack{display:grid;gap:12px;margin-top:24px}
-.card{
-  border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface);padding:16px;
-  display:flex;gap:14px;align-items:flex-start;
-}
-.tile{
-  width:44px;height:44px;border-radius:var(--r-sm);border:1px solid var(--line);background:var(--bg);
-  display:grid;place-items:center;flex:none;
-}
-.card h3{font-size:17px;font-weight:700}
-.card p{color:var(--fg-2);font-size:13px;margin-top:4px;line-height:1.5}
+/* hero */
+.hero{text-align:center;padding-block:72px 88px}
+.kicker{font:500 12px var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--fg-3)}
+.hero h1{font-size:clamp(44px,9vw,104px);font-weight:700;margin:22px auto 0;max-width:12ch}
+.hero h1 span{color:var(--fg-3)}
+.hero .sub{color:var(--fg-2);font-size:clamp(16px,2vw,20px);max-width:36ch;margin:24px auto 0}
+.cta{display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:36px}
+.meta{margin-top:24px;font:12px var(--mono);color:var(--fg-3)}
 
-.why{display:grid;gap:12px;margin-top:24px}
-.why .card{flex-direction:column;gap:10px}
-.num{font:600 12px var(--mono);color:var(--fg-3)}
+/* showcase */
+.show{border-top:1px solid var(--line);padding-block:88px;display:grid;grid-template-columns:1fr minmax(0,300px);gap:72px;align-items:center}
+.show h2{font-size:clamp(30px,4.4vw,46px);font-weight:600;margin-bottom:32px}
+.tabs{display:flex;flex-direction:column;border-top:1px solid var(--line)}
+.tab{all:unset;box-sizing:border-box;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:16px;
+  padding:16px 0;border-bottom:1px solid var(--line);font:500 clamp(20px,2.6vw,28px) var(--display);letter-spacing:-.02em;color:var(--fg-3);transition:color .2s,padding .2s}
+.tab:hover{color:var(--fg-2)}
+.tab[aria-selected="true"]{color:var(--fg)}
+.tab:focus-visible{outline:2px solid var(--fg);outline-offset:-2px}
+.tab small{font:12px var(--mono);color:var(--fg-3)}
+.desc{margin-top:24px;color:var(--fg-2);max-width:42ch;min-height:3.2em}
+.stage{position:relative;width:100%;aspect-ratio:9/19.4;border-radius:40px;border:1px solid var(--line);background:#000;overflow:hidden;
+  box-shadow:0 0 0 8px var(--surface),0 40px 80px -30px var(--shadow)}
+.stage img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .35s}
+.stage img.on{opacity:1}
 
 /* download */
-.dl{display:grid;gap:12px;margin-top:24px}
-.dl .btn{justify-content:space-between;padding:0 18px;height:64px;text-align:left}
-.dl .btn small{display:block;font-weight:500;font-size:12px;opacity:.65;margin-top:1px}
-.dl .btn span{display:block;line-height:1.2}
-.note{font-size:12px;color:var(--fg-3);margin-top:14px}
+.get{border-top:1px solid var(--line);padding-block:88px;text-align:center}
+.get h2{font-size:clamp(30px,4.4vw,46px);font-weight:600}
+.get p{color:var(--fg-2);margin-top:12px}
+.get .cta{margin-top:32px}
+.btn.alt{height:52px}
 
 /* faq */
-details{border:1px solid var(--line);border-radius:var(--r-md);background:var(--surface);overflow:hidden}
-details+details{margin-top:10px}
-summary{
-  list-style:none;cursor:pointer;padding:16px;font-weight:600;font-size:15px;
-  display:flex;justify-content:space-between;align-items:center;gap:12px;
-}
+.faq{border-top:1px solid var(--line);padding-block:72px 40px;display:grid;grid-template-columns:1fr 1.6fr;gap:40px}
+.faq h2{font-size:clamp(28px,3.6vw,38px);font-weight:600}
+details{border-bottom:1px solid var(--line)}
+details:first-child{border-top:1px solid var(--line)}
+summary{list-style:none;cursor:pointer;padding:18px 0;font-weight:500;display:flex;justify-content:space-between;align-items:center;gap:12px}
 summary::-webkit-details-marker{display:none}
-summary svg{transition:transform .25s;color:var(--fg-3)}
+summary svg{color:var(--fg-3);transition:transform .2s}
 details[open] summary svg{transform:rotate(90deg)}
-details p{padding:0 16px 16px;color:var(--fg-2);font-size:14px}
-details p a{color:var(--fg);text-decoration:underline;text-underline-offset:3px}
-.faq{margin-top:24px}
+details p{padding:0 0 18px;color:var(--fg-2);font-size:15px;max-width:56ch}
+details a{text-decoration:underline;text-underline-offset:3px;color:var(--fg)}
+code{font-family:var(--mono);font-size:.9em;background:var(--surface);padding:2px 6px;border-radius:6px}
 
-/* footer */
-footer{border-top:1px solid var(--line);padding:28px 0 8px;color:var(--fg-3);font-size:12px;line-height:1.7}
-footer .row{display:flex;flex-wrap:wrap;gap:6px 18px;margin-bottom:14px}
-footer a{color:var(--fg-2)}
-footer a:hover{color:var(--fg)}
+footer{border-top:1px solid var(--line);padding-block:28px calc(40px + env(safe-area-inset-bottom,0px));color:var(--fg-3);font-size:13px;
+  display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px 32px}
+footer nav{display:flex;flex-wrap:wrap;gap:8px 22px}
+footer nav a:hover{color:var(--fg)}
+footer p{max-width:46ch}
+footer p a{text-decoration:underline;text-underline-offset:2px}
 
-/* bottom nav (native tab bar) */
-.tabbar{
-  position:fixed;left:50%;transform:translateX(-50%);
-  bottom:calc(12px + env(safe-area-inset-bottom));
-  width:min(calc(100% - 24px),440px);z-index:20;
-  display:flex;justify-content:space-between;padding:6px;
-  background:color-mix(in srgb,var(--bg) 78%,transparent);
-  -webkit-backdrop-filter:blur(20px) saturate(1.4);backdrop-filter:blur(20px) saturate(1.4);
-  border:1px solid var(--line);border-radius:var(--r-lg);
+@media (max-width:820px){
+  .show{grid-template-columns:1fr;gap:40px;padding-block:64px}
+  .stage{max-width:280px;margin:0 auto;order:-1}
+  .faq{grid-template-columns:1fr}
+  .hero{padding-block:48px 64px}
+  .get{padding-block:64px}
 }
-.tabbar a{
-  flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;
-  padding:8px 0 6px;border-radius:22px;font-size:11px;font-weight:500;color:var(--fg-3);
-  transition:color .2s,background .2s,transform .12s;
+@media (max-width:520px){
+  .cta .btn{width:100%}
+  .tab{font-size:20px}
 }
-.tabbar a:active{transform:scale(.92)}
-.tabbar a.on{color:var(--fg);background:var(--surface-2);font-weight:600}
-.tabbar svg.i{width:22px;height:22px}
-
-/* reveal */
-.rv{opacity:0;transform:translateY(14px);transition:opacity .5s ease,transform .5s ease}
-.rv.in{opacity:1;transform:none}
-@media (prefers-reduced-motion:reduce){.rv{opacity:1;transform:none;transition:none}html{scroll-behavior:auto}}
-
-/* larger screens */
-@media (min-width:720px){
-  :root{--pad:28px}
-  section{padding:72px 0}
-  h2{font-size:40px}
-  .cta{flex-direction:row}.cta .btn{padding:0 28px}
-  .hero{padding:56px 0 40px}
-  .hero .lead{font-size:19px}
-  .stack,.why{grid-template-columns:1fr 1fr}
-  .why{grid-template-columns:repeat(3,1fr)}
-  .dl{grid-template-columns:1fr 1fr}
-  .shots{margin:0;padding:4px 0 8px;justify-content:flex-start}
-  .shot{width:230px}
-  .tabbar{bottom:20px}
-}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important}}
 </style>
 </head>
 <body>
+
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <symbol id="home" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"/></symbol>
-  <symbol id="grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="7" height="7" rx="2"/><rect x="13.5" y="13.5" width="7" height="7" rx="2"/></symbol>
-  <symbol id="phone" viewBox="0 0 24 24"><rect x="6.5" y="2.5" width="11" height="19" rx="3"/><path d="M11 18.5h2"/></symbol>
   <symbol id="dl" viewBox="0 0 24 24"><path d="M12 3v12m0 0l-4.5-4.5M12 15l4.5-4.5M4 20h16"/></symbol>
-  <symbol id="q" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 114 2c-.8.6-1.5 1-1.5 2M12 17h.01"/></symbol>
-  <symbol id="term" viewBox="0 0 24 24"><path d="M5 7l5 5-5 5M12 18h7"/></symbol>
-  <symbol id="box" viewBox="0 0 24 24"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9L12 3zM4 7.5l8 4.5 8-4.5M12 12v9"/></symbol>
-  <symbol id="bolt" viewBox="0 0 24 24"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></symbol>
-  <symbol id="code" viewBox="0 0 24 24"><path d="M8 7l-5 5 5 5M16 7l5 5-5 5M14 4l-4 16"/></symbol>
-  <symbol id="cloud" viewBox="0 0 24 24"><path d="M7 18a4.5 4.5 0 01-.5-9 6 6 0 0111.5 1.5A3.8 3.8 0 0117.5 18M12 11v8m0-8l-3 3m3-3l3 3"/></symbol>
-  <symbol id="zip" viewBox="0 0 24 24"><path d="M4 7a2 2 0 012-2h4l2 2h6a2 2 0 012 2v8a2 2 0 01-2 2H6a2 2 0 01-2-2V7zM12 11v4"/></symbol>
-  <symbol id="sparkle" viewBox="0 0 24 24"><path d="M12 3l2 5.5L19.5 10 14 12l-2 5.5L10 12l-5.5-2L10 8.5 12 3zM18 16v4M16 18h4"/></symbol>
-  <symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
-  <symbol id="gh" viewBox="0 0 24 24"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 00-1.3-3.2 4.2 4.2 0 00-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 00-6.2 0C6.500 2.800 5.400 3.100 5.400 3.100a4.200 4.200 0 00-.1 3.200A4.600 4.600 0 004 9.500c0 4.600 2.700 5.700 5.500 6-.6.600-.6 1.200-.5 2V21"/></symbol>
+  <symbol id="gh" viewBox="0 0 24 24"><path d="M9 19c-4.3 1.4-4.3-2.5-6-3m12 5v-3.5c0-1 .1-1.4-.5-2 2.8-.3 5.5-1.4 5.5-6a4.6 4.6 0 00-1.3-3.2 4.2 4.2 0 00-.1-3.2s-1.1-.3-3.5 1.3a12.3 12.3 0 00-6.2 0C6.5 2.8 5.4 3.1 5.4 3.1a4.2 4.2 0 00-.1 3.2A4.6 4.6 0 004 9.5c0 4.6 2.7 5.700 5.500 6-.6.6-.6 1.200-.5 2V21"/></symbol>
   <symbol id="chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
-  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.500 1.500m11 11L19 19M5 19l1.500-1.500m11-11L19 5"/></symbol>
+  <symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></symbol>
 </svg>
 
-<header class="top">
-  <a class="brand" href="#top"><img src="assets/logo.png" alt="" width="40" height="40">Crémux</a>
-  <div class="top-actions">
-    <button class="icon-btn" id="theme" aria-label="Toggle theme"><svg class="i"><use href="#sun"/></svg></button>
-    <a class="icon-btn" data-repo href="#" aria-label="GitHub"><svg class="i"><use href="#gh"/></svg></a>
-  </div>
-</header>
+<div class="wrap">
+  <header class="bar">
+    <a class="brand" href="#top"><img src="assets/logo.png" alt="" width="34" height="34">Crémux</a>
+    <div class="tools">
+      <button class="icon-btn" id="theme" aria-label="Toggle theme"><svg class="i"><use href="#sun"/></svg></button>
+      <a class="icon-btn" data-repo href="#" aria-label="GitHub"><svg class="i"><use href="#gh"/></svg></a>
+    </div>
+  </header>
 
-<main id="top">
-  <div class="wrap">
-    <section class="hero" id="home" data-tab>
-      <p class="eyebrow">Linux on Android · Built on Termux</p>
+  <main id="top">
+    <section class="hero">
+      <p class="kicker">Linux on Android · Built on Termux</p>
       <h1>Reverse engineer <span>anything in your pocket.</span></h1>
-      <p class="lead">Decompile, edit, rebuild and sign Android apps entirely on your phone. No PC needed.</p>
+      <p class="sub">Decompile, edit, rebuild and sign Android apps on your phone. No PC needed.</p>
       <div class="cta">
         <a class="btn primary" data-releases href="#"><svg class="i"><use href="#dl"/></svg>Download APK</a>
         <a class="btn" data-repo href="#"><svg class="i"><use href="#gh"/></svg>View on GitHub</a>
       </div>
-      <div class="chips">
-        <span class="chip">Android 7+</span><span class="chip">arm64 · armv7</span><span class="chip">GPLv3</span><span class="chip">100% on-device</span>
-      </div>
-      <div class="pipe"><b>APK</b> → jadx / apktool / Ghidra / radare2 → AI assist → edit → Rebuild &amp; Sign → GitHub Sync → <b>APK</b></div>
+      <p class="meta">Android 7+ · arm64 · armv7 · GPLv3</p>
     </section>
 
-    <section id="screens" data-tab class="rv">
-      <p class="eyebrow">Inside the app</p>
-      <h2>Made for the thumb.</h2>
-      <p class="lead">One look across every screen. Dark, light and AMOLED themes.</p>
-      <div style="height:24px"></div>
-      <div class="shots" id="shots">
-        <figure class="shot"><div class="phone"><img src="assets/home.webp" alt="Home" loading="lazy"></div><figcaption><b>Home</b>Dashboard &amp; quick actions</figcaption></figure>
-        <figure class="shot"><div class="phone"><img src="assets/terminal.webp" alt="Terminal" loading="lazy"></div><figcaption><b>Terminal</b>Full Linux shell</figcaption></figure>
-        <figure class="shot"><div class="phone"><img src="assets/reaper.webp" alt="REAPER" loading="lazy"></div><figcaption><b>REAPER</b>Decompile with a live log</figcaption></figure>
-        <figure class="shot"><div class="phone"><img src="assets/rebuild.webp" alt="Rebuild and Sign" loading="lazy"></div><figcaption><b>Rebuild &amp; Sign</b>Edit, rebuild, re-sign</figcaption></figure>
-        <figure class="shot"><div class="phone"><img src="assets/ai-chat.webp" alt="AI assistant" loading="lazy"></div><figcaption><b>AI Assistant</b>You approve every command</figcaption></figure>
-        <figure class="shot"><div class="phone"><img src="assets/sync.webp" alt="GitHub Sync" loading="lazy"></div><figcaption><b>GitHub Sync</b>Push, build, download</figcaption></figure>
+    <section class="show" id="tour">
+      <div>
+        <h2>Everything in one app.</h2>
+        <div class="tabs" role="tablist" aria-label="Features" id="tabs">
+          <button class="tab" role="tab" data-img="reaper" data-desc="jadx, apktool, radare2 and Ghidra with a live log. It scans for packers, Flutter, React Native and Unity first, and retries with safer settings if a run fails.">REAPER decompiler<small>01</small></button>
+          <button class="tab" role="tab" data-img="ai-chat" data-desc="Bring your own key: OpenAI, Anthropic, Gemini, OpenRouter or Ollama. Every command the AI wants to run needs your tap.">AI assistant<small>02</small></button>
+          <button class="tab" role="tab" data-img="rebuild" data-desc="Edit the decompiled project, then rebuild and re-sign it right on the phone.">Rebuild &amp; Sign<small>03</small></button>
+          <button class="tab" role="tab" data-img="sync" data-desc="Push to GitHub, watch the workflow, then download the APK for your ABI.">GitHub Sync<small>04</small></button>
+          <button class="tab" role="tab" data-img="terminal" data-desc="A full Linux shell with sessions, a file manager, packages and command templates.">Terminal<small>05</small></button>
+          <button class="tab" role="tab" data-img="home" data-desc="A dashboard with quick actions. Light, dark and AMOLED themes.">Home<small>06</small></button>
+        </div>
+        <p class="desc" id="desc" aria-live="polite"></p>
       </div>
-      <div class="dots" id="dots"></div>
-    </section>
-
-    <section id="features" data-tab>
-      <p class="eyebrow rv">Features</p>
-      <h2 class="rv">Everything in one app.</h2>
-      <div class="stack">
-        <div class="card rv"><div class="tile"><svg class="i"><use href="#box"/></svg></div><div><h3>REAPER decompiler</h3><p>jadx, apktool, radare2, Ghidra and native-library triage, with a live log.</p></div></div>
-        <div class="card rv"><div class="tile"><svg class="i"><use href="#search"/></svg></div><div><h3>Smart decompiling</h3><p>Scans the file first for packers, Flutter, React Native, Unity and split bundles. Retries with safer settings on failure.</p></div></div>
-        <div class="card rv"><div class="tile"><svg class="i"><use href="#sparkle"/></svg></div><div><h3>AI assistant</h3><p>OpenAI, Anthropic, Gemini, OpenRouter, Ollama. Every command needs your approval.</p></div></div>
-        <div class="card rv"><div class="tile"><svg class="i"><use href="#code"/></svg></div><div><h3>Rebuild &amp; Sign</h3><p>Rebuild and re-sign an apktool project right on the phone.</p></div></div>
-        <div class="card rv"><div class="tile"><svg class="i"><use href="#cloud"/></svg></div><div><h3>GitHub Sync</h3><p>Push, watch the workflow, see what went wrong, download the APK for your ABI.</p></div></div>
-        <div class="card rv"><div class="tile"><svg class="i"><use href="#zip"/></svg></div><div><h3>Zip and share</h3><p>Deflate-9 zips with split parts that 7-Zip and ZArchiver open.</p></div></div>
-        <div class="card rv"><div class="tile"><svg class="i"><use href="#term"/></svg></div><div><h3>Redesigned Termux</h3><p>Home dashboard, sessions, file manager, packages, command templates. Light, dark and AMOLED.</p></div></div>
+      <div class="stage" id="stage">
+        <img data-k="home" src="assets/home.webp" alt="Home screen" width="360" height="800">
+        <img data-k="terminal" src="assets/terminal.webp" alt="Terminal" width="360" height="800">
+        <img data-k="reaper" src="assets/reaper.webp" alt="REAPER decompiler" width="360" height="800">
+        <img data-k="rebuild" src="assets/rebuild.webp" alt="Rebuild and Sign" width="360" height="800">
+        <img data-k="ai-chat" src="assets/ai-chat.webp" alt="AI assistant" width="360" height="800">
+        <img data-k="sync" src="assets/sync.webp" alt="GitHub Sync" width="360" height="800">
       </div>
     </section>
 
-    <section class="rv">
-      <p class="eyebrow">Why Crémux</p>
-      <h2>Three ideas.</h2>
-      <div class="why">
-        <div class="card"><span class="num">01</span><h3>No PC needed</h3><p>jadx, apktool, Ghidra and radare2 run inside the app.</p></div>
-        <div class="card"><span class="num">02</span><h3>AI with a leash</h3><p>Bring your own key. Every command it wants to run needs your tap.</p></div>
-        <div class="card"><span class="num">03</span><h3>Decompile to ship</h3><p>Edit, rebuild, re-sign, push, then download the APK from GitHub Actions.</p></div>
-      </div>
-    </section>
-
-    <section id="download" data-tab class="rv">
-      <p class="eyebrow">Download</p>
+    <section class="get" id="download">
       <h2>Get the latest APK.</h2>
-      <div class="dl">
-        <a class="btn primary" data-releases href="#"><span>Cremux-arm64-v8a.apk<small>Most phones from the last several years</small></span><svg class="i"><use href="#dl"/></svg></a>
-        <a class="btn" data-releases href="#"><span>Cremux-armeabi-v7a.apk<small>Older 32-bit phones</small></span><svg class="i"><use href="#dl"/></svg></a>
+      <p>No root required. Keys and tokens stay encrypted on the device.</p>
+      <div class="cta">
+        <a class="btn primary" data-releases href="#"><svg class="i"><use href="#dl"/></svg>arm64-v8a</a>
+        <a class="btn alt" data-releases href="#"><svg class="i"><use href="#dl"/></svg>armeabi-v7a</a>
       </div>
-      <p class="note">Keys and tokens are stored encrypted with the Android Keystore. No root required.</p>
+      <p class="meta">Pick arm64-v8a unless your phone is 32-bit.</p>
     </section>
 
-    <section id="faq" data-tab class="rv">
-      <p class="eyebrow">FAQ</p>
+    <section class="faq" id="faq">
       <h2>Questions.</h2>
-      <div class="faq">
+      <div>
         <details><summary>Does it need root?<svg class="i"><use href="#chev"/></svg></summary><p>No.</p></details>
         <details><summary>Which AI providers work?<svg class="i"><use href="#chev"/></svg></summary><p>OpenAI, Anthropic, Gemini, OpenRouter, Ollama and any OpenAI-compatible server. The model must support tool calling.</p></details>
         <details><summary>Is it safe?<svg class="i"><use href="#chev"/></svg></summary><p>Every AI command needs your tap by default, and keys stay on the device. The optional auto-run mode is a best-effort filter, not a sandbox. See <a data-repo data-path="/blob/main/SECURITY.md" href="#">SECURITY.md</a>.</p></details>
-        <details><summary>Can I use it with Termux plugins?<svg class="i"><use href="#chev"/></svg></summary><p>Yes. The package name and commands are unchanged.</p></details>
-        <details><summary>Can it sit next to official Termux?<svg class="i"><use href="#chev"/></svg></summary><p>No. The application id stays <code>com.termux</code>, so only one can be installed at a time.</p></details>
+        <details><summary>Can it sit next to official Termux?<svg class="i"><use href="#chev"/></svg></summary><p>No. The application id stays <code>com.termux</code>, so only one can be installed at a time. Termux plugins keep working.</p></details>
       </div>
     </section>
+  </main>
 
-    <footer>
-      <div class="row">
+  <footer>
+    <div>
+      <nav>
         <a data-repo href="#">GitHub</a>
         <a data-repo data-path="/releases" href="#">Releases</a>
         <a data-repo data-path="/blob/main/docs/AI_ASSISTANT.md" href="#">AI &amp; RE guide</a>
         <a data-repo data-path="/blob/main/docs/BUILD.md" href="#">Build</a>
         <a data-repo data-path="/blob/main/CHANGELOG.md" href="#">Changelog</a>
-        <a data-repo data-path="/blob/main/CONTRIBUTING.md" href="#">Contributing</a>
-      </div>
-      <p>For apps you own or have permission to analyze.</p>
-      <p>Drives <a href="https://github.com/skylot/jadx">jadx</a>, <a href="https://github.com/iBotPeaches/Apktool">apktool</a>, <a href="https://github.com/NationalSecurityAgency/ghidra">Ghidra</a> and <a href="https://github.com/radareorg/radare2">radare2</a>. Thanks to <a href="https://github.com/termux/termux-app">Termux</a>.</p>
-      <p>Not affiliated with or endorsed by the Termux project. GPLv3.</p>
-    </footer>
-  </div>
-</main>
-
-<nav class="tabbar" aria-label="Sections">
-  <a href="#home" class="on"><svg class="i"><use href="#home"/></svg>Home</a>
-  <a href="#screens"><svg class="i"><use href="#phone"/></svg>Screens</a>
-  <a href="#features"><svg class="i"><use href="#grid"/></svg>Features</a>
-  <a href="#download"><svg class="i"><use href="#dl"/></svg>Get</a>
-  <a href="#faq"><svg class="i"><use href="#q"/></svg>FAQ</a>
-</nav>
+      </nav>
+    </div>
+    <p>For apps you own or have permission to analyze. Drives <a href="https://github.com/skylot/jadx">jadx</a>, <a href="https://github.com/iBotPeaches/Apktool">apktool</a>, <a href="https://github.com/NationalSecurityAgency/ghidra">Ghidra</a> and <a href="https://github.com/radareorg/radare2">radare2</a>. Not affiliated with the Termux project. GPLv3.</p>
+  </footer>
+</div>
 
 <script>
-// Repo link is detected automatically on github.io
-var REPO = "https://github.com/OWNER/CREMUX"; // fallback for local preview
+var REPO="https://github.com/OWNER/CREMUX";
 (function(){var h=location.hostname;if(/\.github\.io$/.test(h)){var o=h.split(".")[0],r=location.pathname.split("/")[1];if(r)REPO="https://github.com/"+o+"/"+r}})();
+document.querySelectorAll("[data-repo]").forEach(function(a){a.href=REPO+(a.dataset.path||"");a.target="_blank";a.rel="noopener"});
+document.querySelectorAll("[data-releases]").forEach(function(a){a.href=REPO+"/releases/latest";a.target="_blank";a.rel="noopener"});
 
-document.querySelectorAll("[data-repo]").forEach(function(a){a.href = REPO + (a.dataset.path || "");a.target="_blank";a.rel="noopener"});
-document.querySelectorAll("[data-releases]").forEach(function(a){a.href = REPO + "/releases/latest";a.target="_blank";a.rel="noopener"});
-
-// theme toggle (remembered if storage allows)
 (function(){
-  var r = document.documentElement, k = "cremux-theme";
-  try{var s = localStorage.getItem(k); if(s) r.dataset.theme = s}catch(e){}
-  document.getElementById("theme").onclick = function(){
-    var dark = r.dataset.theme ? r.dataset.theme === "dark" : matchMedia("(prefers-color-scheme:dark)").matches;
-    r.dataset.theme = dark ? "light" : "dark";
-    try{localStorage.setItem(k, r.dataset.theme)}catch(e){}
+  var r=document.documentElement,k="cremux-theme";
+  try{var s=localStorage.getItem(k);if(s)r.dataset.theme=s}catch(e){}
+  document.getElementById("theme").onclick=function(){
+    var dark=r.dataset.theme==="dark";
+    r.dataset.theme=dark?"light":"dark";
+    try{localStorage.setItem(k,r.dataset.theme)}catch(e){}
   };
 })();
 
-// tab bar scrollspy
 (function(){
-  var links = [].slice.call(document.querySelectorAll(".tabbar a"));
-  var secs = links.map(function(a){return document.querySelector(a.getAttribute("href"))});
-  function set(id){links.forEach(function(a){a.classList.toggle("on", a.getAttribute("href")==="#"+id)})}
-  if(!("IntersectionObserver" in window)) return;
-  var io = new IntersectionObserver(function(es){
-    es.forEach(function(e){if(e.isIntersecting) set(e.target.id)});
-  },{rootMargin:"-45% 0px -50% 0px"});
-  secs.forEach(function(s){s && io.observe(s)});
-})();
-
-// screenshot dots
-(function(){
-  var rail = document.getElementById("shots"), dots = document.getElementById("dots");
-  var n = rail.children.length;
-  for(var i=0;i<n;i++){dots.appendChild(document.createElement("i"))}
-  function upd(){
-    var w = rail.children[0].getBoundingClientRect().width + 14;
-    var i = Math.min(n-1, Math.round(rail.scrollLeft / w));
-    [].forEach.call(dots.children, function(d,j){d.classList.toggle("on", j===i)});
+  var tabs=[].slice.call(document.querySelectorAll(".tab")),imgs=[].slice.call(document.querySelectorAll("#stage img")),desc=document.getElementById("desc");
+  function pick(t){
+    tabs.forEach(function(x){x.setAttribute("aria-selected",x===t?"true":"false")});
+    imgs.forEach(function(i){i.classList.toggle("on",i.dataset.k===t.dataset.img)});
+    desc.textContent=t.dataset.desc;
   }
-  rail.addEventListener("scroll", upd, {passive:true}); upd();
-})();
-
-// reveal
-(function(){
-  var els = document.querySelectorAll(".rv");
-  if(!("IntersectionObserver" in window)){els.forEach(function(e){e.classList.add("in")});return}
-  var io = new IntersectionObserver(function(es){
-    es.forEach(function(e){if(e.isIntersecting){e.target.classList.add("in");io.unobserve(e.target)}});
-  },{threshold:.08});
-  els.forEach(function(e){io.observe(e)});
+  tabs.forEach(function(t){t.addEventListener("click",function(){pick(t)});t.addEventListener("mouseenter",function(){if(matchMedia("(hover:hover)").matches)pick(t)})});
+  pick(tabs[0]);
 })();
 </script>
 </body>
