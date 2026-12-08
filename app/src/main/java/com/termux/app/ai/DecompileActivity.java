@@ -52,7 +52,11 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Pick a file, tick the tools, watch them run, then zip the result at the compression level and part size you choose.
@@ -106,6 +110,20 @@ public class DecompileActivity extends RedesignActivity {
     private UiKit.Segmented mLevelSeg;
     private final List<TextView> mSizeChips = new ArrayList<>();
     private final Set<DecompileTools> mSelected = EnumSet.noneOf(DecompileTools.class);
+
+    // Report: which file is for what, and which of them the user wants to send.
+    private OutputReport.Report mReport;
+    private final Set<String> mPicked = new java.util.HashSet<>();
+    private LinearLayout mReportBox;
+    private TextView mReportNote;
+    private ProgressBar mReportProgress;
+    private UiKit.ActionButton mReportBtn, mReportShareBtn;
+    private volatile int mReportGen;
+    private volatile AtomicBoolean mReportCancel = new AtomicBoolean(false);
+    private UiKit.Segmented mScopeSeg;
+    private int mScope; // 0 = everything, 1 = only the ticked files
+    private SwitchCompat mTwins, mIncludeReport, mParallel;
+    private TextView mScopeNote;
 
     private File mInput;
     private int mLevel = 9;
@@ -181,30 +199,24 @@ public class DecompileActivity extends RedesignActivity {
         return true;
     }
 
-    /** Re-selects the last file and tool choice so a repeat run is one tap. */
+    /**
+     * Shows the last file again, but always on step 1 and with the default tools for that file type
+     * (an APK gets Quick triage + apktool + radare2), so every visit starts the same way.
+     */
     private void restoreLast() {
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         String name = sp.getString("last_file", null);
         if (name == null || name.contains("/")) return;
         File f = new File(FileImport.reDir(), name);
         if (!f.isFile()) return;
-        String saved = sp.getString("last_tools", null); // read before setInput() overwrites it
         setInput(f);
-        snapTo(1); // a repeat run starts on Tools
-        if (saved == null) return;
-        mSelected.clear();
-        for (String id : saved.split(",")) {
-            for (DecompileTools t : DecompileTools.values()) if (t.name().equals(id) && available(t)) mSelected.add(t);
-        }
-        refreshChips();
+        snapTo(0);
     }
 
     private void rememberChoice() {
-        StringBuilder sb = new StringBuilder();
-        for (DecompileTools t : mSelected) sb.append(sb.length() == 0 ? "" : ",").append(t.name());
         SharedPreferences.Editor ed = getSharedPreferences(PREFS, MODE_PRIVATE).edit();
         if (mInput != null) ed.putString("last_file", mInput.getName());
-        ed.putString("last_tools", sb.toString()).apply();
+        ed.apply();
     }
 
     @Override
@@ -217,6 +229,7 @@ public class DecompileActivity extends RedesignActivity {
     protected void onDestroy() {
         super.onDestroy();
         if (isFinishing()) mCancel.set(true);
+        mReportCancel.set(true);
         mHandler.removeCallbacksAndMessages(null);
     }
 
@@ -317,6 +330,14 @@ public class DecompileActivity extends RedesignActivity {
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         aap.topMargin = dp(10);
         mStages[1].addView(mAutoAi, aap);
+        mParallel = new SwitchCompat(this);
+        mParallel.setText("Run the tools at the same time (faster)");
+        mParallel.setTextColor(UiColors.attr(this, R.attr.tx_text_2));
+        mParallel.setTextSize(14);
+        mParallel.setChecked(sp.getBoolean("parallel", true));
+        mParallel.setOnCheckedChangeListener((b, on) ->
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putBoolean("parallel", on).apply());
+        mStages[1].addView(mParallel, aap);
         mStopBtn = new UiKit.ActionButton(this, "Stop", R.drawable.ic_stop, false, v -> stop());
         mStopBtn.setVisibility(View.GONE);
         mStages[1].addView(mStopBtn, UiKit.fullWidth(this, 46, 8));
@@ -369,8 +390,66 @@ public class DecompileActivity extends RedesignActivity {
         resultCard.addView(mRebuildBtn, UiKit.fullWidth(this, 46, 8));
         mStages[2].addView(resultCard, UiKit.cardParams(this));
 
+        LinearLayout reportCard = UiKit.step(this, 0, "What is in it", "Which files are screens, which are sign-up logic and so on");
+        mReportNote = UiKit.small(this, "");
+        reportCard.addView(mReportNote);
+        mReportProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        mReportProgress.setMax(100);
+        mReportProgress.setVisibility(View.GONE);
+        LinearLayout.LayoutParams rpp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(4));
+        rpp.topMargin = dp(8);
+        reportCard.addView(mReportProgress, rpp);
+        mReportBox = new LinearLayout(this);
+        mReportBox.setOrientation(LinearLayout.VERTICAL);
+        reportCard.addView(mReportBox);
+        LinearLayout reportActions = new LinearLayout(this);
+        reportActions.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams ra1 = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        ra1.topMargin = dp(12);
+        ra1.setMarginEnd(dp(8));
+        mReportBtn = new UiKit.ActionButton(this, "Rescan", R.drawable.ic_search, false, v -> loadOrBuildReport(true));
+        reportActions.addView(mReportBtn, ra1);
+        LinearLayout.LayoutParams ra2 = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        ra2.topMargin = dp(12);
+        mReportShareBtn = new UiKit.ActionButton(this, "Share report", R.drawable.ic_share, false, v -> shareReport());
+        reportActions.addView(mReportShareBtn, ra2);
+        reportCard.addView(reportActions);
+        reportCard.addView(UiKit.small(this, "A file can be in several lists (a LoginActivity is a screen and sign-in code). "
+            + "To edit and rebuild, send the apktool files (smali and res); the jadx Java is for reading only."));
+        mStages[2].addView(reportCard, UiKit.cardParams(this));
+
         LinearLayout zipCard = UiKit.step(this, 4, "Zip the result", null);
-        zipCard.addView(UiKit.small(this, "Compression"));
+        zipCard.addView(UiKit.small(this, "What to put in the zip"));
+        mScopeSeg = UiKit.segmented(this, new String[]{"Everything", "Only what I ticked"}, i -> {
+            mScope = i;
+            refreshScope();
+        });
+        LinearLayout.LayoutParams scp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        scp.topMargin = dp(8);
+        zipCard.addView(mScopeSeg.view, scp);
+        mScopeNote = UiKit.small(this, "");
+        zipCard.addView(mScopeNote);
+        mTwins = new SwitchCompat(this);
+        mTwins.setText("Also add the same class from the other tool (smali and Java)");
+        mTwins.setTextColor(UiColors.attr(this, R.attr.tx_text_2));
+        mTwins.setTextSize(14);
+        mTwins.setChecked(true);
+        mTwins.setOnCheckedChangeListener((b, on) -> refreshScope());
+        LinearLayout.LayoutParams twp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        twp.topMargin = dp(8);
+        zipCard.addView(mTwins, twp);
+        mIncludeReport = new SwitchCompat(this);
+        mIncludeReport.setText("Add the report (report.md, files.tsv)");
+        mIncludeReport.setTextColor(UiColors.attr(this, R.attr.tx_text_2));
+        mIncludeReport.setTextSize(14);
+        zipCard.addView(mIncludeReport, twp);
+        refreshScope();
+
+        TextView compLabel = UiKit.small(this, "Compression");
+        compLabel.setPadding(dp(4), dp(16), dp(4), 0);
+        zipCard.addView(compLabel);
         mLevel = sp.getInt("level", 9);
         String[] levelLabels = LEVEL_LABELS;
         mLevelSeg = UiKit.segmented(this, levelLabels, i -> {
@@ -784,6 +863,7 @@ public class DecompileActivity extends RedesignActivity {
         mDeleteBtn.setVisibility(View.VISIBLE);
         if (mWiz != null && mWiz.stage() > 1) snapTo(1);
         refreshWizard();
+        clearReport();
         mLogScroll.setVisibility(View.GONE);
         mStatus.setText("");
         mZipResult.setText("");
@@ -837,6 +917,7 @@ public class DecompileActivity extends RedesignActivity {
         mJoinLink.setVisibility(View.GONE);
         mRebuildBtn.setVisibility(View.GONE);
         mHasOutput = false;
+        clearReport();
         snapTo(0);
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().remove("last_file").apply();
         refreshChips();
@@ -932,10 +1013,12 @@ public class DecompileActivity extends RedesignActivity {
         mJoinLink.setVisibility(View.GONE);
         mZipActions.setVisibility(View.GONE);
         mStepText = "Starting";
+        mReport = null; // the output is about to change; it is sorted again afterwards (ticks are kept)
+        mReportGen++;
+        mReportBox.removeAllViews();
         setBusy(true, false);
 
         new Thread(() -> {
-            int idx = 0;
             boolean cancelled = false;
             ApkScan scanned = ApkScan.scan(input);
             if (scanned.valid) {
@@ -946,32 +1029,34 @@ public class DecompileActivity extends RedesignActivity {
                     log("[smart] tip: tick \"Native libs\" to analyse the .so files too.");
                 }
             }
-            for (DecompileTools t : tools) {
-                if (mCancel.get()) {
-                    cancelled = true;
-                    break;
+            final int total0 = tools.size();
+            final AtomicInteger finished = new AtomicInteger();
+            final Set<String> running = Collections.synchronizedSet(new java.util.LinkedHashSet<String>());
+            final boolean skipRes = tools.contains(DecompileTools.JADX) && tools.contains(DecompileTools.APKTOOL);
+            final boolean parallel = mParallel.isChecked() && tools.size() > 1;
+            // Ghidra is far heavier than the rest: it starts once the others are done so a phone does not run out of memory.
+            List<DecompileTools> firstWave = new ArrayList<>();
+            List<DecompileTools> lastWave = new ArrayList<>();
+            for (DecompileTools t : tools) (t == DecompileTools.GHIDRA && tools.size() > 1 ? lastWave : firstWave).add(t);
+            if (parallel) log("[run] " + firstWave.size() + " tools at the same time");
+            ExecutorService pool = Executors.newFixedThreadPool(Math.max(1, parallel ? Math.min(3, firstWave.size()) : 1));
+            try {
+                List<Future<?>> futures = new ArrayList<>();
+                for (final DecompileTools t : firstWave) {
+                    futures.add(pool.submit(() -> runTool(app, t, input, root, home, skipRes, parallel, running, finished, total0)));
                 }
-                idx++;
-                mStepText = "Step " + idx + "/" + tools.size() + " · " + t.label;
-                File sub = new File(root, t.subdir);
-                deleteTree(sub, root);
-                log("== " + t.label + " ==");
-                int rc;
-                try {
-                    rc = LiveShell.run(app, t.script, home, this::log, mCancel, input.getPath(), sub.getPath());
-                } catch (IOException | RuntimeException e) {
-                    log("! " + (e.getMessage() == null ? e.toString() : e.getMessage()));
-                    rc = -1;
+                for (Future<?> f : futures) {
+                    try {
+                        f.get();
+                    } catch (Exception e) {
+                        log("! " + e);
+                    }
                 }
-                if (rc == LiveShell.CANCELLED) {
-                    cancelled = true;
-                    log("-> stopped");
-                    break;
-                }
-                long[] sc = scan(sub);
-                String verdict = rc == 0 ? "done" : (sc[0] > 0 ? "finished with warnings (exit " + rc + ")" : "failed (exit " + rc + ")");
-                log("-> " + t.label + ": " + verdict + " · " + sc[0] + " files · " + UiKit.size(sc[1]));
+            } finally {
+                pool.shutdown();
             }
+            for (DecompileTools t : lastWave) runTool(app, t, input, root, home, skipRes, false, running, finished, total0);
+            cancelled = mCancel.get();
             final boolean wasCancelled = cancelled;
             final long[] total = scan(root);
             final File in = mInput;
@@ -990,6 +1075,55 @@ public class DecompileActivity extends RedesignActivity {
                 if (!wasCancelled && total[0] > 0 && mAutoAi.isChecked()) askAi();
             });
         }, "cremux-decompile").start();
+    }
+
+    /** Runs one tool to the end, logs how it went and keeps the "n of m tools · NN%" status line current. */
+    private void runTool(@NonNull Context app, @NonNull DecompileTools t, @NonNull File input, @NonNull File root,
+                         @NonNull File home, boolean skipRes, final boolean tag, @NonNull Set<String> running,
+                         @NonNull AtomicInteger finished, int total) {
+        if (mCancel.get()) return;
+        running.add(t.label);
+        updateStep(running, finished, total);
+        File sub = new File(root, t.subdir);
+        deleteTree(sub, root);
+        log("== " + t.label + " ==");
+        final String prefix = "[" + t.subdir + "] ";
+        LiveShell.Listener listener = new LiveShell.Listener() {
+            @Override
+            public void onLine(@NonNull String line) {
+                log(tag && !line.startsWith("[") ? prefix + line : line);
+            }
+        };
+        int rc;
+        try {
+            if (t == DecompileTools.JADX && skipRes) {
+                rc = LiveShell.run(app, t.script, home, listener, mCancel, input.getPath(), sub.getPath(), "nores");
+            } else {
+                rc = LiveShell.run(app, t.script, home, listener, mCancel, input.getPath(), sub.getPath());
+            }
+        } catch (IOException | RuntimeException e) {
+            log("! " + (e.getMessage() == null ? e.toString() : e.getMessage()));
+            rc = -1;
+        }
+        running.remove(t.label);
+        if (rc == LiveShell.CANCELLED) {
+            log("-> " + t.label + ": stopped");
+            return;
+        }
+        finished.incrementAndGet();
+        long[] sc = scan(sub);
+        String verdict = rc == 0 ? "done" : (sc[0] > 0 ? "finished with warnings (exit " + rc + ")" : "failed (exit " + rc + ")");
+        log("-> " + t.label + ": " + verdict + " · " + sc[0] + " files · " + UiKit.size(sc[1]));
+        updateStep(running, finished, total);
+    }
+
+    private void updateStep(@NonNull Set<String> running, @NonNull AtomicInteger finished, int total) {
+        String names;
+        synchronized (running) {
+            names = String.join(", ", running);
+        }
+        int pct = total <= 0 ? 0 : finished.get() * 100 / total;
+        mStepText = finished.get() + " of " + total + " tools done (" + pct + "%)" + (names.isEmpty() ? "" : " · running " + names);
     }
 
     private void log(@NonNull String line) {
@@ -1018,6 +1152,7 @@ public class DecompileActivity extends RedesignActivity {
                     return;
                 }
                 setHasOutput(true);
+                if (mReport == null) loadOrBuildReport(false);
                 mRebuildBtn.setVisibility(new File(root, DecompileTools.APKTOOL.subdir + "/apktool.yml").isFile()
                     ? View.VISIBLE : View.GONE);
                 StringBuilder sb = new StringBuilder();
@@ -1048,6 +1183,188 @@ public class DecompileActivity extends RedesignActivity {
         startActivity(i);
     }
 
+    // ------------------------------------------------------------------ report
+
+    /** Forgets the report (new file chosen, output deleted). */
+    private void clearReport() {
+        mReportGen++;
+        mReportCancel.set(true);
+        mReport = null;
+        mPicked.clear();
+        mScope = 0;
+        if (mReportBox != null) mReportBox.removeAllViews();
+        if (mReportNote != null) mReportNote.setText("");
+        if (mReportProgress != null) mReportProgress.setVisibility(View.GONE);
+        refreshScope();
+    }
+
+    /** Loads the saved report, or sorts the output again when it is missing, stale or {@code force} is set. */
+    private void loadOrBuildReport(final boolean force) {
+        if (mInput == null || mBusy) return;
+        final File root = outRoot();
+        if (!root.isDirectory()) return;
+        final String name = mInput.getName();
+        final int gen = ++mReportGen;
+        mReportCancel.set(true); // stop an older scan
+        final AtomicBoolean cancel = new AtomicBoolean(false);
+        mReportCancel = cancel;
+        mReportNote.setText("Sorting the files…");
+        mReportProgress.setProgress(0);
+        mReportProgress.setVisibility(View.VISIBLE);
+        mReportBtn.setEnabled(false);
+        new Thread(() -> {
+            OutputReport.Report r = null;
+            String err = null;
+            try {
+                if (!force && OutputReport.isFresh(root)) r = OutputReport.load(root);
+                if (r == null) {
+                    r = OutputReport.build(root, (done, total) -> {
+                        final int pct = total <= 0 ? 100 : done * 100 / total;
+                        runOnUiThread(() -> {
+                            if (gen == mReportGen) {
+                                mReportProgress.setProgress(pct);
+                                mReportNote.setText("Sorting the files… " + pct + "%");
+                            }
+                        });
+                    }, cancel);
+                    OutputReport.save(root, r, name);
+                }
+            } catch (IOException | RuntimeException e) {
+                err = e.getMessage() == null ? e.toString() : e.getMessage();
+            }
+            final OutputReport.Report rep = r;
+            final String error = err;
+            runOnUiThread(() -> {
+                if (isDestroyed() || gen != mReportGen) return;
+                mReportProgress.setVisibility(View.GONE);
+                mReportBtn.setEnabled(true);
+                if (rep == null) {
+                    mReportNote.setText(cancel.get() ? "" : "Could not sort the files: " + error);
+                    return;
+                }
+                mReport = rep;
+                mPicked.retainAll(rep.byPath.keySet());
+                renderReport();
+            });
+        }, "cremux-report").start();
+    }
+
+    /** One row per category: tick box (all files of it), name, counts; tap the row to pick single files. */
+    private void renderReport() {
+        mReportBox.removeAllViews();
+        final OutputReport.Report r = mReport;
+        if (r == null) return;
+        StringBuilder note = new StringBuilder();
+        note.append(r.entries.size()).append(" files, ").append(UiKit.size(r.totalBytes));
+        if (!r.appPackage.isEmpty()) note.append(" · ").append(r.appPackage.replace('/', '.'));
+        if (r.obfuscated) note.append("\nNames are obfuscated, so code is sorted by what it does. Open a list to see why each file is there.");
+        note.append("\nSaved as _report/report.md and files.tsv.");
+        mReportNote.setText(note);
+        renderReportRowsOnly();
+        refreshScope();
+    }
+
+    private View reportRow(@NonNull final OutputReport.Cat c, @NonNull final List<OutputReport.Entry> l) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(56));
+        row.setBackgroundResource(R.drawable.ripple_borderless);
+        row.setClickable(true);
+        row.setFocusable(true);
+
+        int ticked = 0;
+        for (OutputReport.Entry e : l) if (mPicked.contains(e.rel)) ticked++;
+        final android.widget.CheckBox cb = new android.widget.CheckBox(this);
+        cb.setChecked(ticked == l.size());
+        cb.setOnClickListener(v -> {
+            if (cb.isChecked()) for (OutputReport.Entry e : l) mPicked.add(e.rel);
+            else for (OutputReport.Entry e : l) mPicked.remove(e.rel);
+            onPickChanged();
+        });
+        row.addView(cb);
+
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        TextView t = new TextView(this);
+        t.setText(c.label);
+        t.setTextSize(15);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTextColor(UiColors.attr(this, R.attr.tx_text));
+        col.addView(t);
+        TextView sub = new TextView(this);
+        sub.setText(l.size() + " files · " + UiKit.size(mReport.bytes(l))
+            + (ticked > 0 ? " · " + ticked + " ticked" : "") + "\n" + c.hint);
+        sub.setTextSize(12);
+        sub.setTextColor(UiColors.attr(this, R.attr.tx_text_2));
+        col.addView(sub);
+        row.addView(col, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView go = new TextView(this);
+        go.setText("Browse ›");
+        go.setTextSize(13);
+        go.setTextColor(UiColors.attr(this, R.attr.tx_text));
+        row.addView(go);
+        row.setOnClickListener(v -> ReportPicker.show(this, c.label, outRoot(), l, mPicked, () -> {
+            onPickChanged();
+        }));
+        return row;
+    }
+
+    /** Updates the zip step: how many files the selection means and whether the "ticked only" mode can be used. */
+    private void refreshScope() {
+        if (mScopeSeg == null || mScopeNote == null) return;
+        int n = mPicked.size();
+        if (n == 0 && mScope == 1) mScope = 0;
+        mScopeSeg.select(mScope);
+        mTwins.setEnabled(mScope == 1);
+        mIncludeReport.setEnabled(mScope == 1);
+        if (mScope == 0) {
+            mScopeNote.setText(n == 0 ? "Zips every file the tools made. Tick files in Result to zip only those."
+                : n + " files are ticked. Choose \"Only what I ticked\" to zip just them.");
+        } else if (mReport != null) {
+            List<OutputReport.Entry> sel = mReport.expand(mPicked, mTwins.isChecked());
+            mScopeNote.setText(sel.size() + " files · " + UiKit.size(mReport.bytes(sel))
+                + ". They keep their folders, so edited copies can be dropped straight back.");
+        }
+    }
+
+    /** Ticking something switches the zip step to "only what I ticked" (the user can switch it back). */
+    private void onPickChanged() {
+        if (!mPicked.isEmpty() && mScope == 0) mScope = 1;
+        renderReportRowsOnly();
+        refreshScope();
+    }
+
+    private void renderReportRowsOnly() {
+        if (mReportBox == null || mReport == null) return;
+        mReportBox.removeAllViews();
+        for (Map.Entry<OutputReport.Group, List<OutputReport.Cat>> g : OutputReport.groups().entrySet()) {
+            boolean any = false;
+            for (OutputReport.Cat c : g.getValue()) if (!mReport.byCat.get(c).isEmpty()) any = true;
+            if (!any) continue;
+            mReportBox.addView(UiKit.label(this, g.getKey().label));
+            for (OutputReport.Cat c : g.getValue()) {
+                List<OutputReport.Entry> l = mReport.byCat.get(c);
+                if (!l.isEmpty()) mReportBox.addView(reportRow(c, l));
+            }
+        }
+    }
+
+    private void shareReport() {
+        File dir = new File(outRoot(), OutputReport.DIR);
+        List<File> fs = new ArrayList<>();
+        File md = new File(dir, "report.md");
+        File tsv = new File(dir, "files.tsv");
+        if (md.isFile()) fs.add(md);
+        if (tsv.isFile()) fs.add(tsv);
+        if (fs.isEmpty()) {
+            Toast.makeText(this, "No report yet. Tap Rescan.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        ShareKit.share(this, fs, "text/plain");
+    }
+
     // --------------------------------------------------------------------- zip
 
     private void startZip() {
@@ -1061,8 +1378,19 @@ public class DecompileActivity extends RedesignActivity {
         final int mb = parseMb();
         final long partBytes = mb * 1024L * 1024L;
         final boolean toDownloads = mToDownloads.isChecked();
-        final String base = DecompileTools.baseName(mInput);
+        final boolean onlyTicked = mScope == 1 && mReport != null && !mPicked.isEmpty();
+        final String base = DecompileTools.baseName(mInput) + (onlyTicked ? "-selected" : "");
         final File zipDir = new File(FileImport.reDir(), "zips");
+        final List<File> chosen = new ArrayList<>();
+        if (onlyTicked) {
+            for (OutputReport.Entry e : mReport.expand(mPicked, mTwins.isChecked())) chosen.add(new File(root, e.rel));
+            if (mIncludeReport.isChecked()) {
+                for (String n : new String[]{"report.md", "files.tsv"}) {
+                    File rf = new File(new File(root, OutputReport.DIR), n);
+                    if (rf.isFile()) chosen.add(rf);
+                }
+            }
+        }
 
         if (toDownloads && !FileImport.hasStorageAccess(this)) {
             ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, 4202);
@@ -1086,7 +1414,7 @@ public class DecompileActivity extends RedesignActivity {
             List<File> parts = new ArrayList<>();
             try {
                 final int[] lastPct = {-1};
-                ZipSplitter.Result r = ZipSplitter.zipFolder(root, zipDir, base, level, partBytes, (done, total, cur) -> {
+                ZipSplitter.Progress zp = (done, total, cur) -> {
                     int pct = total <= 0 ? 100 : (int) (done * 100 / total);
                     if (pct != lastPct[0]) {
                         lastPct[0] = pct;
@@ -1096,7 +1424,10 @@ public class DecompileActivity extends RedesignActivity {
                             mStatus.setText(mStepText);
                         });
                     }
-                }, mCancel);
+                };
+                ZipSplitter.Result r = onlyTicked
+                    ? ZipSplitter.zipFiles(root, chosen, zipDir, base, level, partBytes, zp, mCancel)
+                    : ZipSplitter.zipFolder(root, zipDir, base, level, partBytes, zp, mCancel);
 
                 StringBuilder sb = new StringBuilder();
                 long saved = r.inputBytes <= 0 ? 0 : 100 - (r.outputBytes * 100 / r.inputBytes);

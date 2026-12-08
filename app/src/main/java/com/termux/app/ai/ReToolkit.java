@@ -41,7 +41,7 @@ public final class ReToolkit {
             "Linux environment (proot-distro) — Debian, Ubuntu, Alpine, Arch or Fedora…",
         };
         Picker.show(activity, "Install reverse-engineering tools",
-            "A speed test runs first, then you get a live progress bar with time remaining.",
+            "Packages download several at a time, with a live percentage, speed and time remaining.",
             labels, -1, which -> {
                 if (which == 2) promptLinux(activity);
                 else installInline(activity, which == 0 ? "core" : "all", onDone);
@@ -130,12 +130,29 @@ public final class ReToolkit {
             final String[] last = {""};
             int rc;
             try {
-                rc = LiveShell.run(app, "re-setup \"$1\" 2>&1", new File(TermuxConstants.TERMUX_HOME_DIR_PATH), l -> {
-                    // The script redraws a progress bar with carriage returns: show only the newest frame.
+                // CREMUX_APP=1 makes the script print "@@PCT percent done total rate eta label" lines (one per second
+                // while downloading) instead of redrawing a terminal bar.
+                rc = LiveShell.run(app, "CREMUX_APP=1 re-setup \"$1\" 2>&1", new File(TermuxConstants.TERMUX_HOME_DIR_PATH), l -> {
                     String t = l.substring(l.lastIndexOf('\r') + 1).trim();
                     if (t.isEmpty()) return;
+                    if (t.startsWith("@@PCT ")) {
+                        final Pct p = Pct.parse(t);
+                        if (p == null) return;
+                        activity.runOnUiThread(() -> {
+                            bar.setIndeterminate(false);
+                            bar.setMax(100);
+                            bar.setProgress(p.percent);
+                            line.setText(p.text());
+                        });
+                        return;
+                    }
                     last[0] = t;
-                    activity.runOnUiThread(() -> line.setText(t));
+                    // A new phase (a "==>" heading) starts again with no known percentage.
+                    final boolean heading = t.startsWith("==>");
+                    activity.runOnUiThread(() -> {
+                        if (heading) bar.setIndeterminate(true);
+                        line.setText(t);
+                    });
                 }, cancel, mode);
             } catch (IOException | RuntimeException e) {
                 last[0] = e.getMessage() == null ? e.toString() : e.getMessage();
@@ -161,6 +178,50 @@ public final class ReToolkit {
                 if (onDone != null) onDone.run();
             });
         }, "cremux-re-install").start();
+    }
+
+    /** One progress report from the installer script. */
+    static final class Pct {
+        final int percent;
+        final long done, total, rate;
+        final int etaSeconds;
+        final String label;
+
+        private Pct(int percent, long done, long total, long rate, int eta, String label) {
+            this.percent = percent;
+            this.done = done;
+            this.total = total;
+            this.rate = rate;
+            this.etaSeconds = eta;
+            this.label = label;
+        }
+
+        /** Parses {@code @@PCT <percent> <done> <total> <rate> <eta> <label...>}; null when it is not that. */
+        @Nullable
+        static Pct parse(@NonNull String line) {
+            String[] p = line.split(" ", 7);
+            if (p.length < 6 || !p[0].equals("@@PCT")) return null;
+            try {
+                int pct = Math.max(0, Math.min(100, Integer.parseInt(p[1])));
+                return new Pct(pct, Long.parseLong(p[2]), Long.parseLong(p[3]), Long.parseLong(p[4]),
+                    Integer.parseInt(p[5]), p.length > 6 ? p[6] : "");
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+
+        @NonNull
+        String text() {
+            StringBuilder sb = new StringBuilder();
+            sb.append(label.isEmpty() ? "Downloading" : label).append("  ").append(percent).append("%\n");
+            sb.append(UiKit.size(done)).append(" of ").append(UiKit.size(total));
+            if (rate > 0) sb.append("  ·  ").append(UiKit.size(rate)).append("/s");
+            if (etaSeconds >= 0) {
+                sb.append("  ·  ").append(etaSeconds >= 60 ? (etaSeconds / 60) + " min " + (etaSeconds % 60) + " s" : etaSeconds + " s")
+                    .append(" left");
+            }
+            return sb.toString();
+        }
     }
 
     private static void writeRaw(Context context, int rawId, File target) throws IOException {

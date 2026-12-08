@@ -16,7 +16,7 @@ import java.util.Set;
 public enum DecompileTools {
 
     JADX("jadx", "jadx", "Java source", "APK / DEX / JAR → readable Java and resources", new String[]{"jadx"},
-        "IN=\"$1\"; OUT=\"$2\"; SPLIT=\"\"\n"
+        "IN=\"$1\"; OUT=\"$2\"; SPLIT=\"\"; NORES=\"\"; [ \"${3:-}\" = nores ] && NORES=\"--no-res\"\n"
             + "case \"$(basename \"$1\" | tr 'A-Z' 'a-z')\" in\n"
             + "  *.apks|*.xapk|*.apkm)\n"
             + "    SPLIT=\"$(mktemp -d)\"\n"
@@ -34,10 +34,11 @@ public enum DecompileTools {
             + "  rm -rf \"$OUT/sources\"\n"
             + "  jadx \"$@\" -d \"$OUT\" \"$IN\" 2>&1 | tee \"$LOGF\"\n"
             + "}\n"
+            + "[ -n \"$NORES\" ] && echo \"[jadx] skipping resources (apktool decodes them in the same run)\"\n"
             + "echo \"[jadx] decompiling $(basename \"$IN\")\"\n"
-            + "attempt \"pass 1: normal (bad code is shown instead of dropped)\" -j \"$J\" --show-bad-code\n"
-            + "have_output || attempt \"pass 2: low memory (one thread, no debug info)\" -j 1 --no-debug-info --show-bad-code\n"
-            + "have_output || attempt \"pass 3: fallback mode (raw instructions)\" -j 1 --fallback\n"
+            + "attempt \"pass 1: normal (bad code is shown instead of dropped)\" -j \"$J\" --show-bad-code $NORES\n"
+            + "have_output || attempt \"pass 2: low memory (one thread, no debug info)\" -j 1 --no-debug-info --show-bad-code $NORES\n"
+            + "have_output || attempt \"pass 3: fallback mode (raw instructions)\" -j 1 --fallback $NORES\n"
             + "if [ -n \"$SPLIT\" ]; then rm -rf \"$SPLIT\"; fi\n"
             + "if ! have_output; then rm -f \"$LOGF\"; echo \"[jadx] no Java was produced. Use the apktool smali for this file.\"; exit 1; fi\n"
             + "ERRS=\"$(grep -cE '(^| )ERROR +- ' \"$LOGF\" 2>/dev/null)\"; rm -f \"$LOGF\"\n"
@@ -179,10 +180,11 @@ public enum DecompileTools {
         String n = input.getName().toLowerCase(Locale.US);
         Set<DecompileTools> s = EnumSet.noneOf(DecompileTools.class);
         if (n.endsWith(".apk") || n.endsWith(".apks") || n.endsWith(".xapk") || n.endsWith(".apkm")) {
-            s.add(JADX);
+            // Fast by default: a one-page summary, the smali + resources (the part that can be edited and rebuilt)
+            // and the radare2 overview. jadx (slow, huge) and the native-library pass are one tap away.
+            s.add(TRIAGE);
             s.add(APKTOOL);
-            // Native libraries hold the real logic of many apps (and all of it for Flutter/Unity): list them too.
-            if (ApkScan.scan(input).nativeLibs > 0) s.add(NATIVE);
+            s.add(RADARE2);
         } else if (n.endsWith(".dex") || n.endsWith(".jar") || n.endsWith(".aar") || n.endsWith(".war") || n.endsWith(".class")) {
             s.add(JADX);
         } else {

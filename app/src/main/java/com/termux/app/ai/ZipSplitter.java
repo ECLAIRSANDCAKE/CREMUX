@@ -89,6 +89,38 @@ public final class ZipSplitter {
         final File root = sourceDir.getCanonicalFile();
         collect(root, files, total, filter);
         if (files.isEmpty()) throw new IOException("The folder is empty, nothing to zip.");
+        return zipList(root, files, total[0], outDir, baseName, level, partBytes, progress, cancelled);
+    }
+
+    /**
+     * Zips only the given files, keeping their paths relative to {@code root}, so the archive can be unpacked over
+     * the same folder after the files were edited. Files outside {@code root}, links and missing files are skipped.
+     */
+    @NonNull
+    public static Result zipFiles(@NonNull File root, @NonNull List<File> wanted, @NonNull File outDir,
+                                  @NonNull String baseName, int level, long partBytes, @Nullable Progress progress,
+                                  @NonNull AtomicBoolean cancelled) throws IOException {
+        if (!outDir.isDirectory() && !outDir.mkdirs()) throw new IOException("Cannot create " + outDir);
+        final File canon = root.getCanonicalFile();
+        final String prefix = canon.getPath() + File.separator;
+        List<File> files = new ArrayList<>();
+        long total = 0;
+        for (File f : wanted) {
+            File c = new File(canon, f.getPath().startsWith(prefix) ? f.getPath().substring(prefix.length()) : f.getPath());
+            String path = c.getPath();
+            if (!path.startsWith(prefix) || !c.isFile() || isSymlink(c)) continue;
+            files.add(c);
+            total += c.length();
+        }
+        if (files.isEmpty()) throw new IOException("None of the chosen files exist any more. Pick them again.");
+        return zipList(canon, files, total, outDir, baseName, level, partBytes, progress, cancelled);
+    }
+
+    @NonNull
+    private static Result zipList(@NonNull File root, @NonNull List<File> files, long inputTotal, @NonNull File outDir,
+                                  @NonNull String baseName, int level, long partBytes, @Nullable Progress progress,
+                                  @NonNull AtomicBoolean cancelled) throws IOException {
+        long[] total = {inputTotal};
         // Android's zip writer has no ZIP64 support, so beyond these limits the archive could come out corrupt.
         if (files.size() > MAX_ENTRIES) {
             throw new IOException("Too many files for one zip (" + files.size() + ", the limit is " + MAX_ENTRIES

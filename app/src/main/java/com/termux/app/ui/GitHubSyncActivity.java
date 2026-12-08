@@ -193,7 +193,8 @@ public class GitHubSyncActivity extends RedesignActivity {
             mSource.setText("Zip: " + new java.io.File(preset).getName());
             mWiz.snapTo(GitHubCredentials.hasCredentials(this) ? 2 : 0); // arriving with a zip: next is the repo
         }
-        else if (GitHubCredentials.hasCredentials(this)) mWiz.snapTo(2); // already signed in: skip Account and Source
+        // Default start: no token yet -> step 1 (Account, where the token goes); token saved -> step 2 (pick the zip).
+        else mWiz.snapTo(GitHubCredentials.hasCredentials(this) ? 1 : 0);
         mWiz.refresh();
     }
 
@@ -323,6 +324,7 @@ public class GitHubSyncActivity extends RedesignActivity {
                         toast("Connected as " + login);
                     }
                     if (then != null) then.run();
+                    else if (mWiz.stage() == 0) mWiz.goTo(1); // token accepted from the Account step: on to picking the zip
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> showError("Could not verify token", String.valueOf(e.getMessage())));

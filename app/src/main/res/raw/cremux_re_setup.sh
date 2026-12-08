@@ -89,6 +89,145 @@ draw_bar() {
   printf '\r\033[K %s' "${line:0:$(( cols - 3 ))}"
 }
 
+# ------------------------------------------------------------ parallel downloads
+#
+# Packages (and big files) are fetched several at a time instead of one after another, and every update prints
+# a percentage. In the app (CREMUX_APP=1) each update is one machine-readable line:
+#   @@PCT <percent> <bytes done> <bytes total> <bytes/s> <seconds left, -1 unknown> <label>
+# In a terminal the same numbers draw the bar. The helpers are also written to ~/.re/lib/pdl.sh so the
+# Ubuntu inside proot (Ghidra) can use them too.
+
+DL_JOBS="${DL_JOBS:-6}"       # files downloaded at once
+DL_SEGMENTS="${DL_SEGMENTS:-8}" # pieces one big file is cut into
+PDL_APT_CACHE="${PDL_APT_CACHE:-$PREFIX/var/cache/apt/archives}"
+
+# pdl_report <done> <total> <start epoch> <label>
+pdl_report() {
+  local d="$1" t="$2" t0="$3" label="${4:-}" now el rate pct eta
+  [ "$t" -gt 0 ] 2>/dev/null || return 0
+  [ "$d" -gt "$t" ] && d="$t"
+  now="$(date +%s)"; el=$(( now - t0 )); [ "$el" -lt 1 ] && el=1
+  rate=$(( d / el )); pct=$(( d * 100 / t ))
+  if [ "$rate" -gt 0 ]; then eta=$(( (t - d) / rate )); else eta=-1; fi
+  if [ -n "${CREMUX_APP:-}" ]; then
+    printf '@@PCT %d %d %d %d %d %s\n' "$pct" "$d" "$t" "$rate" "$eta" "$label"
+  else
+    draw_bar "$d" "$t" "$t0"
+  fi
+}
+
+# pdl_one "<url>\t<file name>\t<size>": one download with resume and 3 tries (run by xargs, several at once)
+pdl_one() {
+  local url name size f n=0 have
+  IFS=$'\t' read -r url name size <<<"$1"
+  f="$PDL_DEST/$name"
+  have="$(stat -c %s "$f" 2>/dev/null || echo 0)"
+  [ "${size:-0}" -gt 0 ] && [ "$have" = "$size" ] && return 0
+  have="$(stat -c %s "$f.part" 2>/dev/null || echo 0)"
+  [ "${size:-0}" -gt 0 ] && [ "$have" = "$size" ] && { mv -f "$f.part" "$f"; return 0; }
+  while [ "$n" -lt 3 ]; do
+    if curl -fsL -C - --connect-timeout 20 -o "$f.part" "$url" && mv -f "$f.part" "$f"; then return 0; fi
+    n=$(( n + 1 ))
+  done
+  return 1
+}
+export -f pdl_one
+
+# pdl_fetch_list <list file: url<TAB>name<TAB>size> <dest dir> <jobs> <label>
+pdl_fetch_list() {
+  local list="$1" dest="$2" jobs="${3:-6}" label="${4:-Downloading}" total t0 pid cur names=() u n s paths=() ok=0
+  mkdir -p "$dest"
+  total="$(awk -F'\t' '{ s += $3 } END { print s + 0 }' "$list")"
+  [ "$total" -gt 0 ] || return 1
+  while IFS=$'\t' read -r u n s; do names+=("$n"); paths+=("$dest/$n" "$dest/$n.part"); done < "$list"
+  t0="$(date +%s)"
+  export PDL_DEST="$dest"
+  xargs -d '\n' -P "$jobs" -n 1 bash -c 'pdl_one "$1"' _ < "$list" &
+  pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    cur="$(stat -c %s "${paths[@]}" 2>/dev/null | awk '{ s += $1 } END { print s + 0 }')"
+    pdl_report "${cur:-0}" "$total" "$t0" "$label"
+    sleep 1
+  done
+  wait "$pid" && ok=1
+  [ -n "${CREMUX_APP:-}" ] || printf '\n'
+  # every file must now be complete
+  while IFS=$'\t' read -r u n s; do
+    [ "$(stat -c %s "$dest/$n" 2>/dev/null || echo 0)" = "$s" ] || ok=0
+  done < "$list"
+  [ "$ok" = 1 ] && pdl_report "$total" "$total" "$t0" "$label"
+  [ "$ok" = 1 ]
+}
+
+# pdl_range <url> <output file> [segments] [label]: one big file in pieces fetched at the same time
+pdl_range() {
+  local url="$1" out="$2" segs="${3:-8}" label="${4:-Downloading}" size ranges i start end chunk pids=() t0 cur pid ok=1 parts=()
+  mkdir -p "$(dirname "$out")"
+  size="$(curl -sIL --connect-timeout 20 "$url" 2>/dev/null | tr -d '\r' | awk 'tolower($1) == "content-length:" { l = $2 } END { print l + 0 }')"
+  ranges="$(curl -sIL --connect-timeout 20 "$url" 2>/dev/null | tr -d '\r' | grep -ci '^accept-ranges: *bytes')"
+  [ -s "$out" ] && [ "$(stat -c %s "$out")" = "$size" ] && return 0
+  t0="$(date +%s)"
+  if [ "$size" -lt 8388608 ] || [ "$ranges" -lt 1 ]; then
+    # small file, or a server without ranges: one connection, still with a percentage when the size is known
+    curl -fsL --retry 3 -o "$out.part" "$url" &
+    pid=$!
+    while kill -0 "$pid" 2>/dev/null; do
+      cur="$(stat -c %s "$out.part" 2>/dev/null || echo 0)"
+      pdl_report "$cur" "$size" "$t0" "$label"
+      sleep 1
+    done
+    wait "$pid" && mv -f "$out.part" "$out"
+    return $?
+  fi
+  chunk=$(( (size + segs - 1) / segs ))
+  for (( i = 0; i < segs; i++ )); do
+    start=$(( i * chunk )); end=$(( start + chunk - 1 )); [ "$end" -ge "$size" ] && end=$(( size - 1 ))
+    [ "$start" -gt "$end" ] && break
+    parts+=("$out.p$i")
+    # a piece that is already complete (earlier try) is kept
+    [ "$(stat -c %s "$out.p$i" 2>/dev/null || echo 0)" = $(( end - start + 1 )) ] && continue
+    ( n=0; while [ "$n" -lt 3 ]; do
+        curl -fsL --connect-timeout 20 -r "$start-$end" -o "$out.p$i" "$url" && exit 0
+        n=$(( n + 1 ))
+      done; exit 1 ) &
+    pids+=($!)
+  done
+  while :; do
+    local alive=0
+    for pid in "${pids[@]}"; do kill -0 "$pid" 2>/dev/null && alive=1; done
+    cur="$(stat -c %s "${parts[@]}" 2>/dev/null | awk '{ s += $1 } END { print s + 0 }')"
+    pdl_report "${cur:-0}" "$size" "$t0" "$label"
+    [ "$alive" = 0 ] && break
+    sleep 1
+  done
+  [ -n "${CREMUX_APP:-}" ] || printf '\n'
+  for pid in "${pids[@]}"; do wait "$pid" || ok=0; done
+  [ "$ok" = 1 ] || return 1
+  cat "${parts[@]}" > "$out.part" && [ "$(stat -c %s "$out.part")" = "$size" ] || { rm -f "$out.part"; return 1; }
+  mv -f "$out.part" "$out"; rm -f "${parts[@]}"
+  pdl_report "$size" "$size" "$t0" "$label"
+}
+
+# pdl_apt_prefetch <packages...>: download what apt would need (with dependencies) in parallel into apt's cache,
+# so the install that follows has nothing left to fetch. Returns non-zero when nothing could be listed.
+pdl_apt_prefetch() {
+  local list; list="$(mktemp)"
+  apt-get install --print-uris -qq -y "$@" 2>/dev/null \
+    | awk '/^\047/ { u = $1; gsub(/\047/, "", u); printf "%s\t%s\t%s\n", u, $2, $3 }' > "$list"
+  if [ ! -s "$list" ]; then rm -f "$list"; return 1; fi
+  pdl_fetch_list "$list" "$PDL_APT_CACHE" "$DL_JOBS" "Downloading packages"
+  local rc=$?; rm -f "$list"; return $rc
+}
+
+# Write the helpers to a file the proot Linux can source (its /work is this home folder).
+share_pdl() {
+  mkdir -p "$RE/lib"
+  { echo 'SPEED=0; DL_JOBS="${DL_JOBS:-6}"'
+    declare -f human_bytes human_time draw_bar pdl_report pdl_one pdl_fetch_list pdl_range pdl_apt_prefetch
+    echo 'export -f pdl_one'
+  } > "$RE/lib/pdl.sh"
+}
+
 # Bytes apt would still download to install these packages (0 if unknown).
 pkg_bytes() {
   apt-get install --print-uris -qq -y "$@" 2>/dev/null | awk "/^'/ { s += \$3 } END { print s + 0 }"
@@ -108,9 +247,9 @@ install_pkgs() {
   done
 }
 
-# Install packages one by one with a live progress bar, speed and ETA.
+# Install packages: download them all at once (parallel, with a percentage), then install from the cache.
 install_pkgs_live() {
-  local p todo=() usable=() total done_b=0 size base now t0 pid cur
+  local p todo=()
   for p in "$@"; do
     if dpkg -s "$p" >/dev/null 2>&1; then ok "$p (already installed)"
     elif apt-cache show "$p" >/dev/null 2>&1; then todo+=("$p")
@@ -118,28 +257,18 @@ install_pkgs_live() {
   done
   [ "${#todo[@]}" -eq 0 ] && return 0
 
-  total="$(pkg_bytes "${todo[@]}")"; total="${total:-0}"
-  estimate "Download" "$total"
-  t0="$(date +%s)"
-  for p in "${todo[@]}"; do
-    size="$(pkg_bytes "$p")"; size="${size:-0}"
-    base="$(cache_bytes)"; base="${base:-0}"
-    pkg install -y "$p" >/dev/null 2>&1 &
-    pid=$!
-    while kill -0 "$pid" 2>/dev/null; do
-      cur="$(cache_bytes)"; cur=$(( ${cur:-0} - base ))
-      [ "$cur" -lt 0 ] && cur=0; [ "$cur" -gt "$size" ] && cur="$size"
-      draw_bar $(( done_b + cur )) "$total" "$t0"
-      sleep 1
-    done
-    if wait "$pid"; then
-      done_b=$(( done_b + size )); draw_bar "$done_b" "$total" "$t0"; printf '\n'
-      ok "$p"
-    else
-      printf '\n'; warn "$p (the install failed)"
-    fi
-  done
-  printf '\n'
+  if command -v curl >/dev/null 2>&1 && command -v xargs >/dev/null 2>&1; then
+    say "Downloading ${#todo[@]} packages, $DL_JOBS at a time"
+    if pdl_apt_prefetch "${todo[@]}"; then ok "download complete"
+    else warn "parallel download did not finish; apt will fetch the rest"; fi
+  fi
+  say "Installing"
+  if pkg install -y "${todo[@]}" >/dev/null 2>&1; then
+    for p in "${todo[@]}"; do ok "$p"; done
+  else
+    warn "installing everything at once failed; trying one by one"
+    install_pkgs "${todo[@]}"
+  fi
 }
 
 # --------------------------------------------------------------------------- core
@@ -152,6 +281,10 @@ install_core() {
   probe_speed
   if [ "$SPEED" -gt 0 ]; then ok "download speed about $(human_bytes "$SPEED")/s"
   else warn "could not measure the speed (the ETA will appear once downloads start)"; fi
+
+  # the parallel downloader needs curl, xargs and stat
+  command -v curl >/dev/null 2>&1 || install_pkgs curl
+  share_pdl
 
   say "Installing core reverse-engineering tools"
   install_pkgs_live radare2 binutils file xxd unzip zip curl git python jadx apktool aapt2 zipalign gdb strace
@@ -224,22 +357,42 @@ install_ghidra() {
     ok "$DISTRO (already installed)"
   fi
 
+  share_pdl
+  # The Ghidra zip is the biggest download: fetch it here in pieces at the same time (with a percentage); the
+  # Linux inside proot then only unzips it from /work/.re/dl.
+  if [ -n "$GH_URL" ] && command -v curl >/dev/null 2>&1; then
+    say "Downloading Ghidra in $DL_SEGMENTS pieces"
+    if pdl_range "$GH_URL" "$RE/dl/ghidra.zip" "$DL_SEGMENTS" "Downloading Ghidra"; then ok "Ghidra downloaded"
+    else warn "parallel download failed; the installer inside Ubuntu will try again"; rm -f "$RE/dl/ghidra.zip"; fi
+  fi
+
   say "Installing Java and Ghidra inside $DISTRO (several hundred MB)"
-  proot-distro login "$DISTRO" -- bash -c '
+  proot-distro login "$DISTRO" --bind "$HOME:/work" -- bash -c '
     set -e
-    export DEBIAN_FRONTEND=noninteractive
+    export DEBIAN_FRONTEND=noninteractive CREMUX_APP="'"${CREMUX_APP:-}"'"
     apt-get update -y
+    apt-get install -y --no-install-recommends curl ca-certificates
+    # the other packages are downloaded several at a time, then installed from the cache
+    if [ -f /work/.re/lib/pdl.sh ]; then
+      . /work/.re/lib/pdl.sh
+      pdl_apt_prefetch openjdk-21-jdk-headless unzip curl ca-certificates make g++ file || true
+    fi
     apt-get install -y openjdk-21-jdk-headless unzip curl ca-certificates make g++ file
     if [ ! -x /opt/ghidra/support/analyzeHeadless ]; then
-      echo "Looking up the latest Ghidra release..."
-      URL="$(curl -fsSL https://api.github.com/repos/NationalSecurityAgency/ghidra/releases/latest | grep -o "https://[^\"]*ghidra_[^\"]*\.zip" | head -1)"
-      [ -n "$URL" ] || { echo "Could not find the Ghidra download (GitHub rate limit? try again later)."; exit 1; }
-      echo "Downloading $URL"
-      curl -fL "$URL" -o /tmp/ghidra.zip
-      unzip -q /tmp/ghidra.zip -d /opt
+      if [ -s /work/.re/dl/ghidra.zip ]; then
+        ZIP=/work/.re/dl/ghidra.zip
+      else
+        echo "Looking up the latest Ghidra release..."
+        URL="$(curl -fsSL https://api.github.com/repos/NationalSecurityAgency/ghidra/releases/latest | grep -o "https://[^\"]*ghidra_[^\"]*\.zip" | head -1)"
+        [ -n "$URL" ] || { echo "Could not find the Ghidra download (GitHub rate limit? try again later)."; exit 1; }
+        echo "Downloading $URL"
+        curl -fL "$URL" -o /tmp/ghidra.zip
+        ZIP=/tmp/ghidra.zip
+      fi
+      unzip -q "$ZIP" -d /opt
       rm -rf /opt/ghidra
       mv /opt/ghidra_* /opt/ghidra
-      rm -f /tmp/ghidra.zip
+      rm -f /tmp/ghidra.zip /work/.re/dl/ghidra.zip
     fi
     DIR=/opt/ghidra/Ghidra/Features/Decompiler/os/'"$NATIVE_DIR"'
     if [ ! -x "$DIR/decompile" ]; then

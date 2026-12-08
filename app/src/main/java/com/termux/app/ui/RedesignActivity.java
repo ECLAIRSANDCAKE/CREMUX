@@ -44,6 +44,9 @@ public abstract class RedesignActivity extends AppCompatActivity {
             UiPrefs.applyNightMode(this, properties.getNightMode());
         }
         super.onCreate(savedInstanceState);
+        // The manifest theme knows nothing about the AMOLED overlay, so the window would start in one palette and
+        // flip to the other. Paint the window with the colour this screen really uses, before the first frame.
+        getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(UiColors.attr(this, R.attr.tx_bg)));
         mAppliedNightMode = NightMode.getAppNightMode().getName();
         AppCompatActivityUtils.setNightMode(this, mAppliedNightMode, true);
     }
