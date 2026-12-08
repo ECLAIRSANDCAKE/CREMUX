@@ -132,14 +132,12 @@ final class ReportPicker {
             }
         });
 
-        final AlertDialog dlg = new AlertDialog.Builder(a)
+        final AlertDialog dlg = (AlertDialog) UiPrefs.show(a, new AlertDialog.Builder(a)
             .setTitle(title)
             .setView(box)
             .setPositiveButton("Done", null)
             .setNeutralButton("Tick shown", null)
-            .setNegativeButton("Untick shown", null)
-            .create();
-        UiPrefs.show(a, dlg);
+            .setNegativeButton("Untick shown", null));
         // Set after show() so the buttons do not close the dialog.
         dlg.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
             for (OutputReport.Entry e : shown) picked.add(e.rel);
