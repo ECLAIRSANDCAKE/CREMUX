@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- Three page transitions chosen per screen (slide for tools, rise for chat, fade for settings/onboarding/terminal) with softer curves and per-tier timings; step changes inside a screen are shorter with less dead time
 - Page transitions no longer flash the dark backdrop: the screen underneath stays opaque while the new one slides in, and each window is painted with its real theme colour from the first frame
 - REAPER: report of what each decompiled file is for (screens, layouts, text, login/sign-up, network, storage, payments, security, services, ads, libraries), tick categories or single files, search inside files, zip only the ticked files (with their smali/Java twins); report.md and files.tsv are saved with the output
 - REAPER: an APK now starts with Quick triage + apktool + radare2 selected; jadx is one tap away; tools run at the same time (switch) and jadx skips resources when apktool is also running

@@ -53,6 +53,8 @@ public final class Motion {
     public static final Interpolator ENTER = new PathInterpolator(0.05f, 0.7f, 0.1f, 1f);
     /** Material "emphasized accelerate": leaves quickly. */
     public static final Interpolator EXIT = new PathInterpolator(0.3f, 0f, 0.8f, 0.15f);
+    /** Standard accelerate: a short, even exit (the emphasized one is too abrupt for a 90 ms fade). */
+    public static final Interpolator LEAVE = new PathInterpolator(0.4f, 0f, 1f, 1f);
     private static final Interpolator PRESS = new PathInterpolator(0.2f, 0f, 0f, 1f);
     private static final Interpolator SPRING = new OvershootInterpolator(1.7f);
 
@@ -76,7 +78,7 @@ public final class Motion {
         sSmooth = detectSmooth(app);
         app.registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
             @Override public void onActivityCreated(@NonNull Activity a, @Nullable Bundle b) {
-                a.getWindow().setWindowAnimations(sSmooth ? R.style.CxWindowAnim_Smooth : R.style.CxWindowAnim_Snappy);
+                a.getWindow().setWindowAnimations(windowStyle(a));
                 if (!sCallbacks.containsKey(a)) {
                     PressCallback cb = new PressCallback(a.getWindow());
                     sCallbacks.put(a, cb);
@@ -97,6 +99,30 @@ public final class Motion {
             @Override public void onActivityStopped(@NonNull Activity a) {}
             @Override public void onActivitySaveInstanceState(@NonNull Activity a, @NonNull Bundle b) {}
         });
+    }
+
+    // ---------------------------------------------------------------- window transitions
+
+    /**
+     * The transition is chosen by the screen that is opening or closing:
+     * <ul>
+     *   <li><b>Slide</b> (default): drilling into a tool. The new screen slides in from the right and fades in over
+     *       the old one, which drifts left a little. Going back reverses it.</li>
+     *   <li><b>Rise</b>: chat, which behaves like a sheet. It lifts from the bottom edge and drops away.</li>
+     *   <li><b>Fade</b>: settings, onboarding and the terminal. These are lateral switches, so the new screen just
+     *       fades and settles in from 97%, with no sideways travel.</li>
+     * </ul>
+     * Every variant keeps the screen underneath fully opaque while it is covered, so the backdrop never shows through.
+     */
+    private static int windowStyle(@NonNull Activity a) {
+        String n = a.getClass().getSimpleName();
+        boolean smooth = sSmooth;
+        if (n.equals("AiChatActivity")) return smooth ? R.style.CxWindowAnim_Rise_Smooth : R.style.CxWindowAnim_Rise_Snappy;
+        if (n.equals("SettingsActivity") || n.equals("AiSettingsActivity") || n.equals("OnboardingActivity")
+            || n.equals("TermuxActivity")) {
+            return smooth ? R.style.CxWindowAnim_Fade_Smooth : R.style.CxWindowAnim_Fade_Snappy;
+        }
+        return smooth ? R.style.CxWindowAnim_Slide_Smooth : R.style.CxWindowAnim_Slide_Snappy;
     }
 
     // ---------------------------------------------------------------- refresh rate

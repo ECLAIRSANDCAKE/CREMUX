@@ -212,7 +212,7 @@ public final class StepWizard {
                 Toast.LENGTH_SHORT).show();
             return;
         }
-        final float dx = dp(28) * (stage > mStage ? 1 : -1);
+        final float dx = dp(20) * (stage > mStage ? 1 : -1);
         mStage = stage;
         refresh();
         View outgoing = null;
@@ -224,8 +224,8 @@ public final class StepWizard {
             reveal(dx);
             return;
         }
-        outgoing.animate().alpha(0f).translationX(-dx).setDuration(Motion.dur(120, 90))
-            .setInterpolator(Motion.EXIT).withLayer().withEndAction(() -> reveal(dx)).start();
+        outgoing.animate().alpha(0f).translationX(-dx).setDuration(Motion.dur(90, 70))
+            .setInterpolator(Motion.LEAVE).withLayer().withEndAction(() -> reveal(dx)).start();
     }
 
     private void reveal(float dx) {
@@ -239,7 +239,7 @@ public final class StepWizard {
         LinearLayout cur = mStages[mStage];
         cur.setAlpha(0f);
         cur.setTranslationX(dx);
-        cur.animate().alpha(1f).translationX(0f).setDuration(Motion.dur(300, 190))
+        cur.animate().alpha(1f).translationX(0f).setDuration(Motion.dur(260, 170))
             .setInterpolator(Motion.ENTER).withLayer().start();
         if (mScroll != null) mScroll.scrollTo(0, 0);
     }
