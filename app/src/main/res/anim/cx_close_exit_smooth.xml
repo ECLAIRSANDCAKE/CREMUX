@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<set xmlns:android="http://schemas.android.com/apk/res/android" android:shareInterpolator="false" android:zAdjustment="top">
-    <translate android:fromXDelta="0" android:toXDelta="12%p" android:duration="260" android:interpolator="@android:interpolator/accelerate_cubic"/>
-    <alpha android:fromAlpha="1" android:toAlpha="0" android:duration="260" android:interpolator="@android:interpolator/linear"/>
-</set>
