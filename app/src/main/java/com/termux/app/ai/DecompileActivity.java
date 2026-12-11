@@ -554,6 +554,7 @@ public class DecompileActivity extends RedesignActivity {
             mStages[i].addView(StepWizard.header(this, icons[i], heads[i][0], heads[i][1]), 0);
         }
         buildWizard();
+        refreshInstallButton();
     }
 
     // ------------------------------------------------------------------- wizard
@@ -572,6 +573,18 @@ public class DecompileActivity extends RedesignActivity {
                 return stage == 0 ? "Choose a file to continue" : stage == 1 ? "Run Decompile to see the result" : null;
             }
         });
+    }
+
+    /**
+     * The footer's left button on step 1: installs radare2, jadx, apktool, zip and the rest without leaving the app.
+     * Shows "Install tools" while something is missing and "Tools ready" (tap to reinstall or repair) when all are there.
+     */
+    private void refreshInstallButton() {
+        if (mWiz == null) return;
+        boolean missing = false;
+        for (DecompileTools t : DecompileTools.values()) if (!available(t)) missing = true;
+        mWiz.setStartAction(missing ? "Install tools" : "Repair tools", R.drawable.ic_download,
+            () -> ReToolkit.promptInstall(this, this::refreshChips));
     }
 
     private void refreshWizard() {
@@ -635,6 +648,7 @@ public class DecompileActivity extends RedesignActivity {
         mToolNote.setText(mSelected.isEmpty() ? "Tap a tool to select it" : "");
         mToolNote.setVisibility(mSelected.isEmpty() ? View.VISIBLE : View.GONE);
         mInstallLink.setVisibility(anyMissing ? View.VISIBLE : View.GONE);
+        refreshInstallButton();
         refreshRunState();
     }
 

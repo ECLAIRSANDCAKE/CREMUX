@@ -239,7 +239,7 @@ install_pkgs() {
   for p in "$@"; do
     if dpkg -s "$p" >/dev/null 2>&1; then
       ok "$p (already installed)"
-    elif pkg install -y "$p" >/dev/null 2>&1; then
+    elif apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$p" >/dev/null 2>&1; then
       ok "$p"
     else
       warn "$p (not available in your package repo, or the install failed)"
@@ -263,7 +263,7 @@ install_pkgs_live() {
     else warn "parallel download did not finish; apt will fetch the rest"; fi
   fi
   say "Installing"
-  if pkg install -y "${todo[@]}" >/dev/null 2>&1; then
+  if apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "${todo[@]}" >/dev/null 2>&1; then
     for p in "${todo[@]}"; do ok "$p"; done
   else
     warn "installing everything at once failed; trying one by one"
@@ -273,7 +273,19 @@ install_pkgs_live() {
 
 # --------------------------------------------------------------------------- core
 
+# An earlier install that was killed leaves dpkg half-configured ("dpkg was interrupted, you must manually run
+# 'dpkg --configure -a'") and every later install then fails. Repair that first, quietly.
+repair_dpkg() {
+  say "Checking the package manager"
+  rm -f "$PREFIX/var/lib/dpkg/lock" "$PREFIX/var/lib/dpkg/lock-frontend" \
+        "$PREFIX/var/cache/apt/archives/lock" "$PREFIX/var/lib/apt/lists/lock" 2>/dev/null
+  if dpkg --configure -a --force-confdef --force-confold >/dev/null 2>&1; then ok "package manager is healthy"
+  else warn "dpkg --configure -a reported problems; continuing"; fi
+  apt-get install -f -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold >/dev/null 2>&1 || true
+}
+
 install_core() {
+  repair_dpkg
   say "Updating package lists"
   pkg update -y >/dev/null 2>&1 || warn "pkg update failed (check your connection)"
 

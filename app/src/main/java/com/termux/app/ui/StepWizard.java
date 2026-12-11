@@ -49,6 +49,10 @@ public final class StepWizard {
     private final TextView mNext;
     private final TextView mHint;
     private int mStage = 0;
+    // Optional action that takes the Back slot on the first step (where Back has nothing to go back to).
+    private String mStartLabel;
+    private int mStartIcon;
+    private Runnable mStartAction;
 
     /**
      * @param names      One short title per step (the step bar).
@@ -108,7 +112,10 @@ public final class StepWizard {
         mBack = activity.findViewById(R.id.dc_nav_back);
         mNext = activity.findViewById(R.id.dc_nav_next);
         mHint = activity.findViewById(R.id.dc_nav_hint);
-        mBack.setOnClickListener(v -> goTo(mStage - 1));
+        mBack.setOnClickListener(v -> {
+            if (mStage == 0 && mStartAction != null) mStartAction.run();
+            else goTo(mStage - 1);
+        });
         mNext.setOnClickListener(v -> {
             if (mStage >= mNames.length - 1) mActivity.finish();
             else goTo(mStage + 1);
@@ -118,6 +125,14 @@ public final class StepWizard {
 
     public int stage() {
         return mStage;
+    }
+
+    /** Puts a tonal button (icon + label) in the Back slot while on the first step. Pass null to remove it. */
+    public void setStartAction(@Nullable String label, @DrawableRes int icon, @Nullable Runnable action) {
+        mStartLabel = label;
+        mStartIcon = icon;
+        mStartAction = action;
+        refresh();
     }
 
     /** Back arrow / system back: step back if possible. Returns true when it handled the press. */
@@ -172,7 +187,12 @@ public final class StepWizard {
         }
 
         boolean busy = mHost.isBusy();
-        mBack.setVisibility(mStage > 0 ? View.VISIBLE : View.INVISIBLE);
+        boolean startSlot = mStage == 0 && mStartAction != null;
+        mBack.setVisibility(mStage > 0 || startSlot ? View.VISIBLE : View.INVISIBLE);
+        mBack.setText(startSlot ? mStartLabel : "Back");
+        mBack.setCompoundDrawablesWithIntrinsicBounds(startSlot ? mStartIcon : 0, 0, 0, 0);
+        mBack.setCompoundDrawablePadding(startSlot ? dp(8) : 0);
+        androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(mBack, android.content.res.ColorStateList.valueOf(text));
         mBack.setEnabled(!busy);
         mBack.setAlpha(busy ? 0.4f : 1f);
         mNext.setText(mNextLabels[mStage]);
