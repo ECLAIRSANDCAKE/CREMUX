@@ -44,6 +44,7 @@ public class GitHubSyncActivity extends RedesignActivity {
     private static final int REQ_TREE = 4102;
     private static final int REQ_SAVE = 4103;
     private static final int REQ_SAVE_ARTIFACT = 4104;
+    private static final int REQ_FILE = 4105;
 
     private TextView mAccount, mSource, mRepoText, mModeHint, mLog, mPush;
     private View mLogCard, mProgress;
@@ -53,6 +54,14 @@ public class GitHubSyncActivity extends RedesignActivity {
 
     private Uri mSourceUri;
     private boolean mSourceIsZip;
+    /** A single file (for example an APK) picked to be uploaded to a release. */
+    private boolean mSourceIsFile;
+    /** Destination: false = commit files to the repo, true = upload the file itself to a GitHub release. */
+    private boolean mRelease;
+    private TextView mDestCommit, mDestRelease;
+    private View mReleaseBox, mModeRow;
+    private EditText mTag, mRelTitle, mRelNotes;
+    private SwitchCompat mPre;
     private GitHubApi.Repo mRepo;
     private boolean mRepoIsNew;
     private boolean mFresh;
@@ -106,6 +115,14 @@ public class GitHubSyncActivity extends RedesignActivity {
         mMirror = findViewById(R.id.sw_mirror);
         mMessage = findViewById(R.id.et_message);
         mPush = findViewById(R.id.btn_push);
+        mDestCommit = findViewById(R.id.dest_commit);
+        mDestRelease = findViewById(R.id.dest_release);
+        mReleaseBox = findViewById(R.id.release_box);
+        mModeRow = findViewById(R.id.mode_row);
+        mTag = findViewById(R.id.et_tag);
+        mRelTitle = findViewById(R.id.et_release_title);
+        mRelNotes = findViewById(R.id.et_release_notes);
+        mPre = findViewById(R.id.sw_prerelease);
         mUnwrap.setChecked(true);
         mWfCard = findViewById(R.id.wf_card);
         mWfActions = findViewById(R.id.wf_actions);
@@ -141,6 +158,12 @@ public class GitHubSyncActivity extends RedesignActivity {
             i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/zip", "application/x-zip-compressed", "application/octet-stream"});
             startActivityForResult(i, REQ_ZIP);
         });
+        findViewById(R.id.btn_pick_file).setOnClickListener(v -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            i.setType("*/*");
+            startActivityForResult(i, REQ_FILE);
+        });
         findViewById(R.id.btn_pick_folder).setOnClickListener(v ->
             startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_TREE));
         findViewById(R.id.btn_repo).setOnClickListener(v -> ensureCredentials(this::loadRepos));
@@ -160,7 +183,7 @@ public class GitHubSyncActivity extends RedesignActivity {
                 @Override public String hintFor(int stage) {
                     switch (stage) {
                         case 0: return "Connect your GitHub account to continue";
-                        case 1: return "Pick a zip or folder to continue";
+                        case 1: return "Pick a zip, folder or APK to continue";
                         case 2: return mRepo == null ? "Choose a repository to continue" : "To push, pick a zip or folder in Source (tap Runs to just view builds)";
                         default: return null;
                     }
@@ -168,7 +191,7 @@ public class GitHubSyncActivity extends RedesignActivity {
             });
 
         String[][] heads = {
-            {"GitHub account", "Connect with a token"}, {"Your files", "A zip or folder to push"},
+            {"GitHub account", "Connect with a token"}, {"Your files", "A zip, folder or APK"},
             {"Repository", "Where it goes"}, {"Push", "Send it to GitHub"}, {"Workflow runs", "Watch the build"}};
         int[] icons = {R.drawable.ic_lock, R.drawable.ic_folder, R.drawable.ic_branch, R.drawable.ic_sync, R.drawable.ic_bolt};
         for (int i = 0; i < stages.length; i++) {
@@ -179,11 +202,20 @@ public class GitHubSyncActivity extends RedesignActivity {
             stages[i].addView(StepWizard.header(this, icons[i], heads[i][0], heads[i][1]), 0);
         }
 
+        mDestCommit.setOnClickListener(v -> {
+            if (mSourceIsFile) toast("A single file can only go to a release. Pick a zip or folder to commit.");
+            else setDest(false);
+        });
+        mDestRelease.setOnClickListener(v -> {
+            if (mSourceUri != null && !mSourceIsFile && !mSourceIsZip) toast("A release needs a file or a zip, not a folder.");
+            else setDest(true);
+        });
         mModeUpdate.setOnClickListener(v -> setMode(false));
         mModeFresh.setOnClickListener(v -> setMode(true));
         mPush.setOnClickListener(v -> onPushClicked());
 
         setMode(false);
+        setDest(false);
         refreshAll();
 
         String preset = getIntent().getStringExtra(EXTRA_SOURCE_ZIP);
@@ -222,10 +254,22 @@ public class GitHubSyncActivity extends RedesignActivity {
         mFresh = fresh;
         mModeUpdate.setSelected(!fresh);
         mModeFresh.setSelected(fresh);
-        mMirror.setVisibility(fresh ? View.GONE : View.VISIBLE);
+        mMirror.setVisibility(fresh || mRelease ? View.GONE : View.VISIBLE);
         mModeHint.setText(fresh
             ? "Starts a brand new history from your files and force-pushes it, replacing what the repo has."
             : "Adds/overwrites files on top of what is already in the repo.");
+    }
+
+    private void setDest(boolean release) {
+        mRelease = release;
+        mDestCommit.setSelected(!release);
+        mDestRelease.setSelected(release);
+        mReleaseBox.setVisibility(release ? View.VISIBLE : View.GONE);
+        mModeRow.setVisibility(release ? View.GONE : View.VISIBLE);
+        mModeHint.setVisibility(release ? View.GONE : View.VISIBLE);
+        mMessage.setVisibility(release ? View.GONE : View.VISIBLE);
+        mMirror.setVisibility(release || mFresh ? View.GONE : View.VISIBLE);
+        mPush.setText(release ? "Upload to release" : "Push to GitHub");
     }
 
     private void toast(String s) {
@@ -252,12 +296,15 @@ public class GitHubSyncActivity extends RedesignActivity {
         }
         mSourceUri = data.getData();
         mSourceIsZip = requestCode == REQ_ZIP;
+        mSourceIsFile = requestCode == REQ_FILE;
         if (requestCode == REQ_TREE) {
             try {
                 getContentResolver().takePersistableUriPermission(mSourceUri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
             } catch (Exception ignored) { }
         }
-        mSource.setText((mSourceIsZip ? "Zip: " : "Folder: ") + SourceStager.displayName(this, mSourceUri));
+        mSource.setText((mSourceIsFile ? "File: " : mSourceIsZip ? "Zip: " : "Folder: ") + SourceStager.displayName(this, mSourceUri));
+        if (mSourceIsFile) setDest(true);                  // a single file can only be a release asset
+        else if (mRelease && !mSourceIsZip) setDest(false); // a folder cannot
         mWiz.refresh();
     }
 
@@ -422,7 +469,7 @@ public class GitHubSyncActivity extends RedesignActivity {
     private void onPushClicked() {
         if (mRunning) return;
         if (mSourceUri == null) {
-            toast("Pick a zip or folder first");
+            toast("Pick a zip, folder or APK first");
             return;
         }
         if (!GitHubCredentials.hasCredentials(this)) {
@@ -431,6 +478,10 @@ public class GitHubSyncActivity extends RedesignActivity {
         }
         if (mRepo == null) {
             toast("Choose or create a repository first");
+            return;
+        }
+        if (mRelease) {
+            startRelease();
             return;
         }
         if (mFresh && !mRepoIsNew) {
@@ -517,6 +568,136 @@ public class GitHubSyncActivity extends RedesignActivity {
             final int exit = code;
             runOnUiThread(() -> finishPush(exit, repo));
         }).start();
+    }
+
+    // ---------- Release upload ----------
+
+    private static String mimeFor(String name) {
+        String n = name.toLowerCase(java.util.Locale.ROOT);
+        if (n.endsWith(".apk")) return "application/vnd.android.package-archive";
+        if (n.endsWith(".zip")) return "application/zip";
+        if (n.endsWith(".apks") || n.endsWith(".apkm") || n.endsWith(".xapk")) return "application/zip";
+        if (n.endsWith(".md") || n.endsWith(".txt")) return "text/plain";
+        return "application/octet-stream";
+    }
+
+    private static String sizeText(long b) {
+        if (b < 1024) return b + " B";
+        if (b < 1024L * 1024) return (b / 1024) + " KB";
+        return String.format(java.util.Locale.US, "%.1f MB", b / 1048576.0);
+    }
+
+    private void startRelease() {
+        final String token = GitHubCredentials.getToken(this);
+        if (token == null) return;
+        final String tag = mTag.getText().toString().trim();
+        if (tag.isEmpty() || tag.contains(" ")) {
+            toast("Enter a tag without spaces, for example v1.0.0");
+            return;
+        }
+        final GitHubApi.Repo repo = mRepo;
+        final Uri uri = mSourceUri;
+        final String title = mRelTitle.getText().toString().trim();
+        final String notes = mRelNotes.getText().toString().trim();
+        final boolean pre = mPre.isChecked();
+
+        mSecret1 = token;
+        mSecret2 = null;
+        mRunning = true;
+        mWiz.refresh();
+        mPush.setEnabled(false);
+        mPush.setAlpha(0.5f);
+        mCommitted.setLength(0);
+        mCurrentLine = "";
+        mWatchGen++;
+        mLogCard.setVisibility(View.VISIBLE);
+        mProgress.setVisibility(View.VISIBLE);
+        render(true);
+        scrollToLog();
+
+        new Thread(() -> {
+            File tmp = null;
+            String url = null;
+            String error = null;
+            try {
+                final String name = SourceStager.displayName(this, uri);
+                line("==> Reading " + name);
+                long size = -1;
+                try (android.content.res.AssetFileDescriptor fd = getContentResolver().openAssetFileDescriptor(uri, "r")) {
+                    if (fd != null) size = fd.getLength();
+                } catch (Exception ignored) { }
+                InputStream in;
+                if (size < 0) {
+                    // Unknown length: copy to a temporary file first so the upload can stream with a known size.
+                    tmp = new File(getCacheDir(), "release_upload.tmp");
+                    try (InputStream src = getContentResolver().openInputStream(uri); OutputStream out = new java.io.FileOutputStream(tmp)) {
+                        if (src == null) throw new IOException("Cannot open the file.");
+                        byte[] buf = new byte[32768];
+                        int n;
+                        while ((n = src.read(buf)) > 0) out.write(buf, 0, n);
+                    }
+                    size = tmp.length();
+                    in = new java.io.FileInputStream(tmp);
+                } else {
+                    in = getContentResolver().openInputStream(uri);
+                    if (in == null) throw new IOException("Cannot open the file.");
+                }
+                final long total = size;
+                line("File size: " + sizeText(total));
+
+                line("==> Looking for release " + tag + " in " + repo.fullName);
+                GitHubApi.Release rel = GitHubApi.getOrCreateRelease(token, repo.fullName, tag, title, notes, pre);
+                line(rel.created ? "Created release " + tag : "Using existing release " + tag);
+
+                line("==> Uploading " + name);
+                final long[] last = {0};
+                try {
+                    url = GitHubApi.uploadReleaseAsset(token, repo.fullName, rel.id, name, mimeFor(name), in, total, done -> {
+                        long now = System.currentTimeMillis();
+                        if (now - last[0] > 400 || done == total) {
+                            last[0] = now;
+                            synchronized (mCommitted) { mCurrentLine = "Uploaded " + sizeText(done) + " of " + sizeText(total) + " (" + (total > 0 ? done * 100 / total : 100) + "%)"; }
+                            render(false);
+                        }
+                    });
+                } finally {
+                    try { in.close(); } catch (IOException ignored) { }
+                }
+                synchronized (mCommitted) { mCurrentLine = ""; }
+                line("Done: " + (url == null || url.isEmpty() ? rel.htmlUrl : url));
+                final String open = rel.htmlUrl;
+                runOnUiThread(() -> finishRelease(true, repo, tag, open, null));
+                return;
+            } catch (Exception e) {
+                error = String.valueOf(e.getMessage());
+                line("ERROR: " + error);
+            } finally {
+                if (tmp != null) tmp.delete();
+            }
+            final String err = error;
+            runOnUiThread(() -> finishRelease(false, repo, tag, null, err));
+        }).start();
+    }
+
+    private void finishRelease(boolean ok, GitHubApi.Repo repo, String tag, String url, String error) {
+        mRunning = false;
+        mWiz.refresh();
+        mSecret1 = null;
+        mSecret2 = null;
+        mPush.setEnabled(true);
+        mPush.setAlpha(1f);
+        mProgress.setVisibility(View.GONE);
+        render(true);
+        if (ok) {
+            final String link = url != null && !url.isEmpty() ? url : "https://github.com/" + repo.fullName + "/releases/tag/" + tag;
+            UiPrefs.show(this, new AlertDialog.Builder(this)
+                .setTitle("Uploaded to release")
+                .setMessage(repo.fullName + " · " + tag)
+                .setNegativeButton("Close", null)
+                .setPositiveButton("Open release", (d, w) -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(link)))));
+        } else {
+            showError("Upload failed", error == null ? "Unknown error" : error);
+        }
     }
 
     private void finishPush(int exit, GitHubApi.Repo repo) {

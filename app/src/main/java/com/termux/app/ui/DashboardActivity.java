@@ -4,7 +4,11 @@ import android.content.ComponentName;
 import android.content.Intent;
 import android.content.ServiceConnection;
 import android.os.Bundle;
+import android.app.AlertDialog;
 import android.os.IBinder;
+import android.os.SystemClock;
+import android.view.HapticFeedbackConstants;
+import android.view.animation.OvershootInterpolator;
 import android.text.format.DateUtils;
 import android.view.View;
 import android.widget.TextView;
@@ -43,6 +47,47 @@ public class DashboardActivity extends RedesignActivity {
         }
     };
 
+    // ---------- Easter egg: tap the logo 3 times within a second ----------
+
+    private final long[] mLogoTaps = new long[3];
+    private int mLogoTapCount = 0;
+
+    private void setupEasterEgg() {
+        final View logo = findViewById(R.id.brand_logo);
+        if (logo == null) return;
+        logo.setOnClickListener(v -> {
+            long now = SystemClock.elapsedRealtime();
+            // Keep the last three tap times; three taps inside 1000 ms trigger the egg.
+            mLogoTaps[mLogoTapCount % 3] = now;
+            mLogoTapCount++;
+            if (mLogoTapCount < 3) return;
+            long oldest = mLogoTaps[mLogoTapCount % 3];
+            if (now - oldest <= 1000) {
+                mLogoTapCount = 0;
+                java.util.Arrays.fill(mLogoTaps, 0);
+                playEasterEgg(logo);
+            }
+        });
+    }
+
+    private void playEasterEgg(View logo) {
+        logo.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+        logo.animate().rotationBy(720f).scaleX(1.25f).scaleY(1.25f).setDuration(650)
+            .setInterpolator(new OvershootInterpolator(1.2f))
+            .withEndAction(() -> logo.animate().scaleX(1f).scaleY(1f).setDuration(200).start())
+            .start();
+        String version = "";
+        try { version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) { }
+        String msg = "$ whoami\nreverse engineer\n\n"
+            + "$ ./reaper --decompile everything\n[ok] 0 secrets left unread\n\n"
+            + "$ sudo make me a sandwich\n[ok] 1 eclair + 1 cake\n\n"
+            + "Crémux " + version + "\nbuilt on a phone, for phones.";
+        UiPrefs.show(this, new AlertDialog.Builder(this)
+            .setTitle("You found it 🥐")
+            .setMessage(msg)
+            .setPositiveButton("Nice", null));
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -53,6 +98,8 @@ public class DashboardActivity extends RedesignActivity {
             return;
         }
         setContentView(R.layout.activity_dashboard);
+
+        setupEasterEgg();
 
         findViewById(R.id.btn_search).setOnClickListener(v ->
             startActivity(new Intent(this, PackageManagerActivity.class).putExtra("focus_search", true)));

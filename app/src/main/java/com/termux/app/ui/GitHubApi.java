@@ -130,6 +130,99 @@ public final class GitHubApi {
         return out;
     }
 
+    /** A GitHub release (the page that holds downloadable files). */
+    public static final class Release {
+        public final long id;
+        public final String tag;
+        public final String htmlUrl;
+        public final boolean created;
+
+        Release(long id, String tag, String htmlUrl, boolean created) {
+            this.id = id;
+            this.tag = tag;
+            this.htmlUrl = htmlUrl;
+            this.created = created;
+        }
+    }
+
+    /** Returns the release for {@code tag}, creating (and publishing) it when it does not exist yet. */
+    public static Release getOrCreateRelease(@NonNull String token, @NonNull String repo, @NonNull String tag,
+                                             String title, String notes, boolean prerelease) throws Exception {
+        String base = "https://api.github.com/repos/" + repo + "/releases";
+        try {
+            JSONObject o = new JSONObject(request("GET", base + "/tags/" + URLEncoder.encode(tag, "UTF-8").replace("+", "%20"), token, null));
+            return new Release(o.getLong("id"), tag, o.optString("html_url", ""), false);
+        } catch (IOException e) {
+            String m = String.valueOf(e.getMessage());
+            if (!m.startsWith("GitHub 404")) throw e;
+        }
+        JSONObject req = new JSONObject();
+        req.put("tag_name", tag);
+        req.put("name", title == null || title.isEmpty() ? tag : title);
+        if (notes != null && !notes.isEmpty()) req.put("body", notes);
+        req.put("draft", false);
+        req.put("prerelease", prerelease);
+        try {
+            JSONObject o = new JSONObject(request("POST", base, token, req.toString()));
+            return new Release(o.getLong("id"), tag, o.optString("html_url", ""), true);
+        } catch (IOException e) {
+            String m = String.valueOf(e.getMessage());
+            if (m.contains("empty") || m.contains("target_commitish") || m.contains("422")) {
+                throw new IOException(m + "\nA release needs at least one commit in the repository. "
+                    + "Push your files with \"Commit to repo\" first, then upload the release file.");
+            }
+            throw e;
+        }
+    }
+
+    /** Uploads one file to a release, replacing an asset that already has the same name. */
+    public static String uploadReleaseAsset(@NonNull String token, @NonNull String repo, long releaseId,
+                                            @NonNull String name, @NonNull String mime, @NonNull InputStream in,
+                                            long length, Progress progress) throws Exception {
+        // Replace an existing asset with the same name.
+        JSONArray assets = new JSONArray(request("GET",
+            "https://api.github.com/repos/" + repo + "/releases/" + releaseId + "/assets?per_page=100", token, null));
+        for (int i = 0; i < assets.length(); i++) {
+            JSONObject a = assets.getJSONObject(i);
+            if (name.equals(a.optString("name"))) {
+                request("DELETE", "https://api.github.com/repos/" + repo + "/releases/assets/" + a.getLong("id"), token, null);
+            }
+        }
+        HttpURLConnection c = (HttpURLConnection) new URL("https://uploads.github.com/repos/" + repo + "/releases/"
+            + releaseId + "/assets?name=" + URLEncoder.encode(name, "UTF-8").replace("+", "%20")).openConnection();
+        try {
+            c.setRequestMethod("POST");
+            c.setConnectTimeout(15000);
+            c.setReadTimeout(180000);
+            c.setDoOutput(true);
+            c.setRequestProperty("Authorization", "Bearer " + token);
+            c.setRequestProperty("Accept", "application/vnd.github+json");
+            c.setRequestProperty("Content-Type", mime);
+            c.setRequestProperty("User-Agent", "Cremux");
+            c.setFixedLengthStreamingMode(length); // streams from disk, never buffers the whole file
+            OutputStream os = c.getOutputStream();
+            byte[] buf = new byte[32768];
+            long done = 0;
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                os.write(buf, 0, n);
+                done += n;
+                if (progress != null) progress.onBytes(done);
+            }
+            os.close();
+            int code = c.getResponseCode();
+            String text = read(code >= 400 ? c.getErrorStream() : c.getInputStream());
+            if (code >= 400) {
+                String msg = text;
+                try { msg = new JSONObject(text).optString("message", text); } catch (Exception ignored) { }
+                throw new IOException("GitHub " + code + " while uploading: " + msg);
+            }
+            return new JSONObject(text).optString("browser_download_url", "");
+        } finally {
+            c.disconnect();
+        }
+    }
+
     /** Finds the first failed job of a run and returns the tail of its log. */
     public static FailureLog getFailureLog(@NonNull String token, @NonNull String repo, long runId) throws Exception {
         JSONArray jobs = new JSONObject(request("GET",

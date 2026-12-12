@@ -5,6 +5,8 @@ All notable changes to Crémux are listed here.
 ## 3.0.0 - 2026-12-10
 
 ### Added
+- GitHub Sync can upload an APK or a finished zip straight to a GitHub release (creates the release if the tag is new, replaces a file with the same name)
+- Easter egg: tap the logo on Home three times within a second
 - REAPER report showing what each decompiled file is for (screens, login, network, storage, payments, ads, libraries and more)
 - Tick categories or single files, search inside files, and zip only what you ticked, including smali/Java twins
 - `report.md` and `files.tsv` saved with the decompile output
